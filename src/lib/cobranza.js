@@ -36,7 +36,17 @@ export function promesaVigente(seguimientos, pagos) {
   return pagoPosterior ? null : ultimo;
 }
 
-// categoria: 'atrasado' | 'tocaHoy' | 'promesaHoy' | 'oculto'
+// Situación del último aviso, solo si sigue en pie (no hubo pago desde ese día):
+// 'NO_RESPONDIO' | 'SIN_FECHA' | 'PROMESA' (vigente, hoy o futura) | 'PROMESA_INCUMPLIDA' | null
+export function estadoAviso(seguimientos, pagos, hoy) {
+  const ultimo = ordenar(seguimientos).at(-1);
+  if (!ultimo || pagos.some((p) => p.fecha >= ultimo.fecha)) return null;
+  if (ultimo.resultado !== 'PROMETIO_PAGO') return ultimo.resultado;
+  if (!ultimo.fechaPromesa) return null;
+  return ultimo.fechaPromesa < hoy ? 'PROMESA_INCUMPLIDA' : 'PROMESA';
+}
+
+// categoria: 'atrasado' | 'tocaHoy' | 'promesaHoy' | 'promesaProxima' (prometió pagar más adelante) | 'oculto'
 export function clasificarVenta(venta, pagos, seguimientos, hoy) {
   const saldo = calcularSaldo(venta, pagos);
   if (venta.estado !== 'ACTIVA' || saldo <= 0) return null;
@@ -48,7 +58,7 @@ export function clasificarVenta(venta, pagos, seguimientos, hoy) {
   let categoria;
   if (fechaObjetivo < hoy) categoria = 'atrasado';
   else if (fechaObjetivo === hoy) categoria = promesa ? 'promesaHoy' : 'tocaHoy';
-  else categoria = 'oculto';
+  else categoria = promesa ? 'promesaProxima' : 'oculto';
 
   const ultimo = ordenar(seguimientos).at(-1);
   return {
@@ -60,6 +70,7 @@ export function clasificarVenta(venta, pagos, seguimientos, hoy) {
     origen,
     categoria,
     diasAtraso: categoria === 'atrasado' ? diferenciaDias(hoy, fechaObjetivo) : 0,
+    aviso: estadoAviso(seguimientos, pagos, hoy),
     ultimoSeguimiento: ultimo
       ? { fecha: ultimo.fecha, resultado: ultimo.resultado, fechaPromesa: ultimo.fechaPromesa ?? null, nota: ultimo.nota ?? null }
       : null,
@@ -67,10 +78,11 @@ export function clasificarVenta(venta, pagos, seguimientos, hoy) {
 }
 
 // ventas: [{ ...venta, cliente, pagos, seguimientos }]
-// Devuelve las tres listas agrupadas por cliente (un cliente con varios pedidos = una fila).
+// Devuelve las listas agrupadas por cliente (un cliente con varios pedidos = una fila).
+// proximasPromesas: clientes que prometieron pagar en una fecha futura (no se cobran hoy; solo para tenerlos a la vista).
 export function armarCobranza(ventas, hoy) {
-  const nombreLista = { tocaHoy: 'tocaHoy', atrasado: 'atrasados', promesaHoy: 'promesasHoy' };
-  const grupos = { tocaHoy: new Map(), atrasados: new Map(), promesasHoy: new Map() };
+  const nombreLista = { tocaHoy: 'tocaHoy', atrasado: 'atrasados', promesaHoy: 'promesasHoy', promesaProxima: 'proximasPromesas' };
+  const grupos = { tocaHoy: new Map(), atrasados: new Map(), promesasHoy: new Map(), proximasPromesas: new Map() };
 
   for (const v of ventas) {
     const r = clasificarVenta(v, v.pagos, v.seguimientos, hoy);
@@ -91,12 +103,17 @@ export function armarCobranza(ventas, hoy) {
   const tocaHoy = [...grupos.tocaHoy.values()].sort(porNombre);
   const promesasHoy = [...grupos.promesasHoy.values()].sort(porNombre);
   const atrasados = [...grupos.atrasados.values()].sort((a, b) => maxAtraso(b) - maxAtraso(a));
+  const minPromesa = (g) => g.pedidos.reduce((m, p) => (p.fechaObjetivo < m ? p.fechaObjetivo : m), g.pedidos[0].fechaObjetivo);
+  const proximasPromesas = [...grupos.proximasPromesas.values()].sort(
+    (a, b) => (minPromesa(a) < minPromesa(b) ? -1 : minPromesa(a) > minPromesa(b) ? 1 : a.cliente.nombre.localeCompare(b.cliente.nombre)),
+  );
 
   return {
     fecha: hoy,
-    resumen: { tocaHoy: tocaHoy.length, promesasHoy: promesasHoy.length, atrasados: atrasados.length },
+    resumen: { tocaHoy: tocaHoy.length, promesasHoy: promesasHoy.length, atrasados: atrasados.length, proximasPromesas: proximasPromesas.length },
     tocaHoy,
     promesasHoy,
     atrasados,
+    proximasPromesas,
   };
 }
