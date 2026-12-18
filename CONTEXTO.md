@@ -27,6 +27,7 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
 - Pago de monto libre: > 0 y ≤ saldo; `menorACuota` es solo informativo; saldo 0 ⇒ `PAGADA`; borrar/corregir pago recalcula `PAGADA`/`ACTIVA` (`RECOGIDA` es manual y no cambia sola).
 - Al registrar un pago se guarda `cobroAtendido` (calendario pendiente con los pagos hasta esa fecha).
 - Promesa vigente = último seguimiento si es `PROMETIO_PAGO` y no hay pago con fecha ≥ la del seguimiento.
+- `/cobranza/hoy` devuelve `atrasados`, `tocaHoy`, `promesasHoy` y `proximasPromesas` (promesa vigente con fecha futura). Cada pedido trae `aviso` (`estadoAviso`: último seguimiento sin pago posterior: `NO_RESPONDIO`, `SIN_FECHA`, `PROMESA`, `PROMESA_INCUMPLIDA` o null).
 - Errores JSON `{ error, detalles? }` en español; nunca devolver errores internos (ver `onError`).
 - Todo bajo `/api` con `Authorization: Bearer <token Supabase>`; solo pasa `OWNER_EMAIL`. CORS solo `WEB_ORIGIN`.
 - Fotos: bucket privado; en la BD se guarda la **ruta** (`tarjetas/<uuid>.jpg`), la API devuelve `fotoUrl` firmada.

@@ -230,7 +230,8 @@ test('seguimientos: promesa oculta, vence y vuelve a atrasados; se puede corregi
   assert.equal(s.status, 201);
 
   cob = await api('GET', '/cobranza/hoy');
-  assert.deepEqual(cob.body.resumen, { tocaHoy: 0, promesasHoy: 0, atrasados: 0 });
+  assert.deepEqual(cob.body.resumen, { tocaHoy: 0, promesasHoy: 0, atrasados: 0, proximasPromesas: 1 });
+  assert.equal(cob.body.proximasPromesas[0].pedidos[0].fechaObjetivo, '2026-12-21');
   cob = await api('GET', '/cobranza/hoy?fecha=2026-12-21');
   assert.equal(cob.body.promesasHoy.length, 1);
   assert.equal(cob.body.promesasHoy[0].totalSugerido, 50);
