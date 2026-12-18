@@ -1,0 +1,91 @@
+{
+  "_nota": "Tarjetas de papel de ejemplo (carpeta imagenes/). Clientes anonimizados. 'saldoEnTarjeta' es el saldo escrito a mano; el cálculo de Cuotero debe coincidir. Algunas fechas de la tarjeta A son de lectura incierta.",
+  "ventas": [
+    {
+      "tarjeta": "A",
+      "articulo": "Comoda + ropero + cubrecama (saldo fusionado a 05-12-2023)",
+      "precioTotal": 1465,
+      "inicial": 0,
+      "saldoInicial": 1465,
+      "pagos": [
+        { "fecha": "2024-02-11", "monto": 100, "saldoEnTarjeta": 1365 },
+        { "fecha": "2024-03-06", "monto": 50, "saldoEnTarjeta": 1315 },
+        { "fecha": "2024-04-23", "monto": 50, "saldoEnTarjeta": 1265 },
+        { "fecha": "2024-05-21", "monto": 50, "saldoEnTarjeta": 1215 },
+        { "fecha": "2024-07-02", "monto": 50, "saldoEnTarjeta": 1165 },
+        { "fecha": "2024-09-17", "monto": 50, "saldoEnTarjeta": 1115 },
+        { "fecha": "2024-10-02", "monto": 50, "saldoEnTarjeta": 1065 },
+        { "fecha": "2025-05-06", "monto": 50, "saldoEnTarjeta": 1015 },
+        { "fecha": "2025-06-25", "monto": 50, "saldoEnTarjeta": 965 },
+        { "fecha": "2025-07-18", "monto": 40, "saldoEnTarjeta": 925 },
+        { "fecha": "2025-08-19", "monto": 30, "saldoEnTarjeta": 895 },
+        { "fecha": "2025-10-07", "monto": 30, "saldoEnTarjeta": 865 },
+        { "fecha": "2025-11-25", "monto": 50, "saldoEnTarjeta": 815 },
+        { "fecha": "2026-01-06", "monto": 30, "saldoEnTarjeta": 785 },
+        { "fecha": "2026-06-02", "monto": 30, "saldoEnTarjeta": 755 },
+        { "fecha": "2026-11-17", "monto": 30, "saldoEnTarjeta": 725 }
+      ]
+    },
+    {
+      "tarjeta": "B",
+      "articulo": "Zapatero grande + ropero niño (tarjeta con 2 artículos: se debe separar)",
+      "precioTotal": 1450,
+      "inicial": 0,
+      "frecuencia": "SEMANAL",
+      "diaSemana": 1,
+      "cuotaPactada": 100,
+      "fechaVenta": "2026-02-20",
+      "pagos": [
+        { "fecha": "2026-03-02", "monto": 100, "saldoEnTarjeta": 1350 },
+        { "fecha": "2026-03-19", "monto": 100, "saldoEnTarjeta": 1250 },
+        { "fecha": "2026-04-11", "monto": 100, "saldoEnTarjeta": 1150 },
+        { "fecha": "2026-04-21", "monto": 100, "saldoEnTarjeta": 1050 },
+        { "fecha": "2026-05-09", "monto": 100, "saldoEnTarjeta": 950 },
+        { "fecha": "2026-06-01", "monto": 100, "saldoEnTarjeta": 850 },
+        { "fecha": "2026-06-27", "monto": 100, "saldoEnTarjeta": 750 },
+        { "fecha": "2026-07-13", "monto": 100, "saldoEnTarjeta": 650 },
+        { "fecha": "2026-08-06", "monto": 100, "saldoEnTarjeta": 550 },
+        { "fecha": "2026-09-04", "monto": 100, "saldoEnTarjeta": 450 },
+        { "fecha": "2026-09-21", "monto": 50, "saldoEnTarjeta": 400 },
+        { "fecha": "2026-10-07", "monto": 100, "saldoEnTarjeta": 300 },
+        { "fecha": "2026-11-19", "monto": 100, "saldoEnTarjeta": 200 }
+      ]
+    },
+    {
+      "tarjeta": "C",
+      "articulo": "Mesa baby de plástico 3 en 1",
+      "precioTotal": 600,
+      "inicial": 0,
+      "frecuencia": "SEMANAL",
+      "diaSemana": 4,
+      "cuotaPactada": 50,
+      "fechaVenta": "2026-12-10",
+      "pagos": [
+        { "fecha": "2026-12-10", "monto": 50, "saldoEnTarjeta": 550 }
+      ]
+    },
+    {
+      "tarjeta": "D",
+      "articulo": "Colchón ortopédico tela punto 2 plazas",
+      "precioTotal": 780,
+      "inicial": 0,
+      "frecuencia": "QUINCENAL",
+      "diasMes": [1, 16],
+      "cuotaPactada": 100,
+      "fechaVenta": "2025-11-22",
+      "pagos": [
+        { "fecha": "2025-12-16", "monto": 100, "saldoEnTarjeta": 680 },
+        { "fecha": "2026-03-01", "monto": 50, "saldoEnTarjeta": 630 },
+        { "fecha": "2026-03-18", "monto": 50, "saldoEnTarjeta": 580 },
+        { "fecha": "2026-05-17", "monto": 50, "saldoEnTarjeta": 530 },
+        { "fecha": "2026-06-24", "monto": 50, "saldoEnTarjeta": 480 },
+        { "fecha": "2026-07-21", "monto": 100, "saldoEnTarjeta": 380 },
+        { "fecha": "2026-09-19", "monto": 50, "saldoEnTarjeta": 330 },
+        { "fecha": "2026-09-30", "monto": 50, "saldoEnTarjeta": 280 },
+        { "fecha": "2026-11-02", "monto": 50, "saldoEnTarjeta": 230 },
+        { "fecha": "2026-11-16", "monto": 50, "saldoEnTarjeta": 180 },
+        { "fecha": "2026-12-02", "monto": 50, "saldoEnTarjeta": 130 }
+      ]
+    }
+  ]
+}

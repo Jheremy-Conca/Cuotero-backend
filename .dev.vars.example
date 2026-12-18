@@ -1,0 +1,8 @@
+# Copiar a .dev.vars para `wrangler dev` (NO se sube al repo)
+OWNER_EMAIL=dueno@example.com
+SUPABASE_URL=https://xxxxxxxx.supabase.co
+SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+WEB_ORIGIN=http://localhost:3000
+# Opcional: sobreescribe localConnectionString de Hyperdrive en local
+# CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://postgres.xxxx:PASSWORD@aws-0-sa-east-1.pooler.supabase.com:5432/postgres
