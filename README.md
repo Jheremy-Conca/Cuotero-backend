@@ -45,6 +45,6 @@ npm run deploy
 | PATCH, DELETE | `/pagos/:id` | corregir / borrar pago |
 | POST | `/ventas/:id/seguimientos` | registrar seguimiento o promesa |
 | PATCH, DELETE | `/seguimientos/:id` | corregir / borrar |
-| POST | `/fotos/url-subida` | URL firmada para subir la foto de la tarjeta |
+| POST | `/fotos/url-subida` | subida firmada de la foto (`ruta`, `bucket`, `objeto`, `token`) para `uploadToSignedUrl` |
 
 `GET /health` es público.
