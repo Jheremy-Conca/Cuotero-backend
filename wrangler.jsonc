@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cuotero-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // pg y Prisma necesitan las APIs de Node en Workers
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "vars": {
+    // Origen(es) del frontend permitidos por CORS (separados por coma)
+    "WEB_ORIGIN": "https://cuotero-web.pages.dev",
+    "FOTOS_BUCKET": "tarjetas"
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // Crear con: npx wrangler hyperdrive create cuotero-db --connection-string="<URL directa de Supabase>"
+      "id": "REEMPLAZAR_CON_ID_DE_HYPERDRIVE",
+      // Para `wrangler dev`: conexión local directa a Supabase (o a un Postgres local)
+      "localConnectionString": "postgresql://postgres:postgres@localhost:5432/postgres"
+    }
+  ]
+  // Secretos (npx wrangler secret put ...): OWNER_EMAIL, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
+}

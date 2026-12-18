@@ -1,0 +1,114 @@
+// Esquema del Apéndice A, adaptado a Prisma 7:
+// - generador "prisma-client" sin motor Rust (corre en Cloudflare Workers con driver adapter)
+// - la URL de conexión vive en prisma.config.js (Prisma 7 ya no la lee del schema)
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  runtime             = "cloudflare"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+// Cliente para scripts en Node (seed). No se incluye en el Worker.
+generator node {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma-node"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Frecuencia {
+  SEMANAL
+  QUINCENAL
+  MENSUAL
+}
+
+enum EstadoVenta {
+  ACTIVA
+  PAGADA
+  RECOGIDA
+}
+
+enum ResultadoSeguimiento {
+  NO_RESPONDIO
+  SIN_FECHA
+  PROMETIO_PAGO
+}
+
+model Cliente {
+  id        Int      @id @default(autoincrement())
+  nombre    String
+  telefono  String?
+  direccion String?
+  zona      String?
+  notas     String?
+  creadoEn  DateTime @default(now())
+  ventas    Venta[]
+
+  @@index([nombre])
+}
+
+// Una venta = un pedido = un artículo.
+model Venta {
+  id             Int         @id @default(autoincrement())
+  clienteId      Int
+  cliente        Cliente     @relation(fields: [clienteId], references: [id])
+  articulo       String
+  precioTotal    Decimal     @db.Decimal(10, 2)
+  precioContado  Decimal?    @db.Decimal(10, 2) // informativo
+  inicial        Decimal     @default(0) @db.Decimal(10, 2)
+  // Para tarjetas migradas: saldo actual de arranque (si se usa, reemplaza precioTotal - inicial)
+  saldoInicial   Decimal?    @db.Decimal(10, 2)
+  cuotaPactada   Decimal     @db.Decimal(10, 2)
+
+  // Patrón de cobro que dijo el cliente
+  frecuencia     Frecuencia
+  diaSemana      Int? // 1 = lunes ... 7 = domingo (SEMANAL)
+  diasMes        Int[] // QUINCENAL: [1, 16] / MENSUAL: [día]
+
+  fechaVenta     DateTime    @db.Date
+  primerCobro    DateTime?   @db.Date // opcional: primer cobro pendiente (útil al migrar)
+  estado         EstadoVenta @default(ACTIVA)
+  notas          String?
+  fotoTarjetaUrl String? // ruta del objeto en el bucket privado (no una URL pública)
+  creadoEn       DateTime    @default(now())
+
+  pagos          Pago[]
+  seguimientos   Seguimiento[]
+
+  @@index([clienteId])
+  @@index([estado])
+}
+
+model Pago {
+  id            Int       @id @default(autoincrement())
+  ventaId       Int
+  venta         Venta     @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  fecha         DateTime  @db.Date
+  monto         Decimal   @db.Decimal(10, 2)
+  // Fecha de cobro del calendario que este pago atendió (para calcular el siguiente cobro)
+  cobroAtendido DateTime? @db.Date
+  menorACuota   Boolean   @default(false)
+  nota          String?
+  creadoEn      DateTime  @default(now())
+
+  @@index([ventaId, fecha])
+}
+
+model Seguimiento {
+  id           Int                  @id @default(autoincrement())
+  ventaId      Int
+  venta        Venta                @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  fecha        DateTime             @db.Date
+  resultado    ResultadoSeguimiento
+  fechaPromesa DateTime?            @db.Date
+  nota         String?
+  creadoEn     DateTime             @default(now())
+
+  @@index([ventaId, fecha])
+}

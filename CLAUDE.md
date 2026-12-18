@@ -1,0 +1,34 @@
+# cuotero-api
+
+Backend REST de **Cuotero** (cobranza por cuotas de Comercial "Flores", Carabayllo). Un solo usuario: el dueño.
+Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
+
+## Stack
+- JavaScript (ESM). **No TypeScript** en el código propio (el cliente generado por Prisma es .ts y lo empaqueta wrangler).
+- Hono en Cloudflare Workers (`nodejs_compat`), Prisma 7 (`prisma-client`, runtime `cloudflare`) + `@prisma/adapter-pg` + Hyperdrive → Postgres de Supabase.
+- Zod 4 (locale es) para validar entradas. Pruebas con `node --test`.
+
+## Comandos
+- `npm test` — pruebas (lógica pura + rutas con repositorio en memoria; no necesita BD).
+- `npm run dev` — `wrangler dev` en :8787 (usa `.dev.vars` y `localConnectionString` de Hyperdrive).
+- `npm run db:push` → `npm run db:rls` → `npm run db:seed` — esquema, RLS y datos de ejemplo (lee `DIRECT_URL` de `.env`).
+- `npm run deploy` — despliegue a Workers.
+
+## Estructura
+- `src/lib/` — lógica pura SIN Hono ni Prisma: `fechas.js`, `cobranza.js` (Apéndice D, no cambiar sin pruebas), `operaciones.js` (reglas de pagos/seguimientos/pedidos), `mapeo.js`, `validacion.js`, `errores.js`.
+- `src/app.js` — rutas Hono. Recibe por inyección `repo`, `verificarToken`, `storage`, `hoy` → se prueba sin infraestructura.
+- `src/repos/prisma.js` (producción) y `src/repos/memoria.js` (pruebas) tienen la MISMA interfaz; si cambias una, cambia la otra.
+- `src/index.js` — entrada del Worker. `src/auth.js` (Supabase Auth + OWNER_EMAIL), `src/storage.js` (URLs firmadas).
+- `prisma/` — `schema.prisma`, `rls.sql`, `seed.js`. `supabase/storage.sql` — bucket privado.
+
+## Reglas (de la especificación)
+- Fechas como texto `YYYY-MM-DD` de punta a punta; "hoy" siempre `hoyLima()`, nunca la hora del servidor.
+- El saldo **nunca se guarda**: `saldoInicial − Σpagos` o `precioTotal − inicial − Σpagos`.
+- Pago de monto libre: > 0 y ≤ saldo; `menorACuota` es solo informativo; saldo 0 ⇒ `PAGADA`; borrar/corregir pago recalcula `PAGADA`/`ACTIVA` (`RECOGIDA` es manual y no cambia sola).
+- Al registrar un pago se guarda `cobroAtendido` (calendario pendiente con los pagos hasta esa fecha).
+- Promesa vigente = último seguimiento si es `PROMETIO_PAGO` y no hay pago con fecha ≥ la del seguimiento.
+- Errores JSON `{ error, detalles? }` en español; nunca devolver errores internos (ver `onError`).
+- Todo bajo `/api` con `Authorization: Bearer <token Supabase>`; solo pasa `OWNER_EMAIL`. CORS solo `WEB_ORIGIN`.
+- Fotos: bucket privado; en la BD se guarda la **ruta** (`tarjetas/<uuid>.jpg`), la API devuelve `fotoUrl` firmada.
+- **NO implementar**: alerta de 3 cuotas, WhatsApp, recibos, roles/multiusuario, mínimo de días entre cobros, intereses/descuentos.
+- Sin datos ni fotos reales en el repo; seed y pruebas usan clientes inventados. Sin secretos (`.env`, `.dev.vars` ignorados).

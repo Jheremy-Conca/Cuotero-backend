@@ -1,0 +1,130 @@
+// Repositorio en memoria con la misma interfaz que repos/prisma.js.
+// Se usa en las pruebas de rutas y en el servidor local de demostración (scripts/demo.js).
+const clonar = (o) => structuredClone(o);
+const porFecha = (a, b) => (a.fecha === b.fecha ? a.id - b.id : a.fecha < b.fecha ? -1 : 1);
+
+export function repoMemoria() {
+  const db = { clientes: [], ventas: [], pagos: [], seguimientos: [] };
+  const seq = { clientes: 0, ventas: 0, pagos: 0, seguimientos: 0 };
+  const ahora = () => new Date().toISOString();
+
+  const ventaCompleta = (v) => ({
+    ...clonar(v),
+    cliente: clonar(db.clientes.find((c) => c.id === v.clienteId)),
+    pagos: db.pagos.filter((p) => p.ventaId === v.id).sort(porFecha).map(clonar),
+    seguimientos: db.seguimientos.filter((s) => s.ventaId === v.id).sort(porFecha).map(clonar),
+  });
+
+  const repo = {
+    _db: db,
+
+    async listarClientes(q) {
+      const t = (q ?? '').toLowerCase();
+      return db.clientes
+        .filter((c) => !t || c.nombre.toLowerCase().includes(t) || (c.telefono ?? '').includes(t) || (c.zona ?? '').toLowerCase().includes(t))
+        .sort((a, b) => a.nombre.localeCompare(b.nombre))
+        .map((c) => ({
+          ...clonar(c),
+          ventas: db.ventas.filter((v) => v.clienteId === c.id).map((v) => ({ ...clonar(v), pagos: db.pagos.filter((p) => p.ventaId === v.id).map(clonar) })),
+        }));
+    },
+
+    async obtenerCliente(id) {
+      const c = db.clientes.find((x) => x.id === id);
+      if (!c) return null;
+      const ventas = db.ventas
+        .filter((v) => v.clienteId === id)
+        .sort((a, b) => (a.fechaVenta < b.fechaVenta ? 1 : -1))
+        .map((v) => {
+          const { cliente, ...resto } = ventaCompleta(v);
+          return resto;
+        });
+      return { ...clonar(c), ventas };
+    },
+
+    async clienteExiste(id) {
+      return db.clientes.some((c) => c.id === id);
+    },
+
+    async crearCliente(datos) {
+      const c = { id: ++seq.clientes, telefono: null, direccion: null, zona: null, notas: null, ...datos, creadoEn: ahora() };
+      db.clientes.push(c);
+      return clonar(c);
+    },
+
+    async actualizarCliente(id, datos) {
+      const c = db.clientes.find((x) => x.id === id);
+      Object.assign(c, datos);
+      return clonar(c);
+    },
+
+    async listarVentas({ estado, clienteId } = {}) {
+      return db.ventas
+        .filter((v) => (!estado || v.estado === estado) && (!clienteId || v.clienteId === clienteId))
+        .map(ventaCompleta);
+    },
+
+    async obtenerVenta(id) {
+      const v = db.ventas.find((x) => x.id === id);
+      return v ? ventaCompleta(v) : null;
+    },
+
+    async crearVenta(datos) {
+      const v = { id: ++seq.ventas, ...clonar(datos), creadoEn: ahora() };
+      db.ventas.push(v);
+      return ventaCompleta(v);
+    },
+
+    async actualizarVenta(id, datos) {
+      const v = db.ventas.find((x) => x.id === id);
+      Object.assign(v, clonar(datos));
+      return ventaCompleta(v);
+    },
+
+    async obtenerPago(id) {
+      const p = db.pagos.find((x) => x.id === id);
+      return p ? clonar(p) : null;
+    },
+
+    async crearPago(ventaId, pago, estado) {
+      const p = { id: ++seq.pagos, ventaId, ...clonar(pago), creadoEn: ahora() };
+      db.pagos.push(p);
+      db.ventas.find((v) => v.id === ventaId).estado = estado;
+      return clonar(p);
+    },
+
+    async actualizarPago(id, cambios, ventaId, estado) {
+      const p = db.pagos.find((x) => x.id === id);
+      Object.assign(p, clonar(cambios));
+      db.ventas.find((v) => v.id === ventaId).estado = estado;
+      return clonar(p);
+    },
+
+    async eliminarPago(id, ventaId, estado) {
+      db.pagos.splice(db.pagos.findIndex((x) => x.id === id), 1);
+      db.ventas.find((v) => v.id === ventaId).estado = estado;
+    },
+
+    async obtenerSeguimiento(id) {
+      const s = db.seguimientos.find((x) => x.id === id);
+      return s ? clonar(s) : null;
+    },
+
+    async crearSeguimiento(ventaId, datos) {
+      const s = { id: ++seq.seguimientos, ventaId, ...clonar(datos), creadoEn: ahora() };
+      db.seguimientos.push(s);
+      return clonar(s);
+    },
+
+    async actualizarSeguimiento(id, cambios) {
+      const s = db.seguimientos.find((x) => x.id === id);
+      Object.assign(s, clonar(cambios));
+      return clonar(s);
+    },
+
+    async eliminarSeguimiento(id) {
+      db.seguimientos.splice(db.seguimientos.findIndex((x) => x.id === id), 1);
+    },
+  };
+  return repo;
+}
