@@ -12,12 +12,14 @@ export function storageSupabase(env) {
   const objeto = (ruta) => ruta.replace(/^tarjetas\//, '');
 
   return {
-    // URL para que el frontend suba el archivo con PUT (válida 2 horas)
+    // Subida firmada (válida 2 horas). El frontend la usa con
+    // supabase.storage.from(bucket).uploadToSignedUrl(objeto, token, archivo)
     async urlSubida(ruta) {
       const res = await fetch(`${base}/object/upload/sign/${bucket}/${objeto(ruta)}`, { method: 'POST', headers });
       if (!res.ok) throw new Error(`Storage upload/sign ${res.status}`);
       const { url } = await res.json();
-      return `${base}${url}`;
+      const completa = `${base}${url}`;
+      return { bucket, objeto: objeto(ruta), token: new URL(completa).searchParams.get('token'), url: completa };
     },
     // URL temporal para ver la foto
     async urlLectura(ruta, segundos = 3600) {

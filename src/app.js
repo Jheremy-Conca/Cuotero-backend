@@ -256,8 +256,8 @@ export function crearApp(deps) {
     if (!deps.storage) throw new ErrorApi(503, 'Las fotos no están configuradas');
     const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[tipo];
     const ruta = `tarjetas/${crypto.randomUUID()}.${ext}`;
-    const urlSubida = await deps.storage(c.env ?? {}).urlSubida(ruta);
-    return c.json({ ruta, urlSubida });
+    const { bucket, objeto, token, url } = await deps.storage(c.env ?? {}).urlSubida(ruta);
+    return c.json({ ruta, bucket, objeto, token, urlSubida: url });
   });
 
   app.route('/api', api);

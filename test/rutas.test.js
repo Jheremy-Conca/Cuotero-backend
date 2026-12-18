@@ -14,7 +14,7 @@ beforeEach(() => {
     repo: () => repo,
     verificarToken: async (t) => TOKENS[t] ?? null,
     storage: () => ({
-      urlSubida: async (ruta) => `https://storage.test/subir/${ruta}?token=x`,
+      urlSubida: async (ruta) => ({ bucket: 'tarjetas', objeto: ruta.slice(9), token: 'x', url: `https://storage.test/subir/${ruta}?token=x` }),
       urlLectura: async (ruta) => `https://storage.test/ver/${ruta}?token=y`,
     }),
     hoy: () => hoy,
@@ -260,5 +260,7 @@ test('fotos: URL firmada de subida con ruta generada por la API', async () => {
   assert.equal(r.status, 200);
   assert.match(r.body.ruta, /^tarjetas\/[0-9a-f-]{36}\.jpg$/);
   assert.ok(r.body.urlSubida.includes(r.body.ruta));
+  assert.equal(r.body.objeto, r.body.ruta.slice('tarjetas/'.length));
+  assert.equal(r.body.token, 'x');
   assert.equal((await api('POST', '/fotos/url-subida', { tipo: 'application/pdf' })).status, 400);
 });
