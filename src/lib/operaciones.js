@@ -1,0 +1,231 @@
+// Reglas para crear y corregir pedidos, pagos y seguimientos (R1, R3, R4, R5, R8).
+// Pura: recibe objetos planos (fechas "YYYY-MM-DD", montos number) y devuelve
+// lo que hay que guardar, o lanza ErrorApi. No toca la base de datos.
+import { calcularSaldo, calendarioPendiente, clasificarVenta, promesaVigente } from './cobranza.js';
+import { normalizarPatron, parseFecha } from './fechas.js';
+import { invalido, conflicto } from './errores.js';
+
+const redondear = (n) => Math.round(n * 100) / 100;
+
+function patronValido(datos) {
+  try {
+    return normalizarPatron(datos);
+  } catch (e) {
+    throw invalido(e.message);
+  }
+}
+
+function baseSaldo(venta) {
+  return venta.saldoInicial != null ? venta.saldoInicial : venta.precioTotal - venta.inicial;
+}
+
+// Ordena por fecha y luego por id, igual que cobranza.js
+export function ordenarPorFecha(arr) {
+  return [...arr].sort((a, b) => (a.fecha === b.fecha ? (a.id ?? 0) - (b.id ?? 0) : a.fecha < b.fecha ? -1 : 1));
+}
+
+// ---------- Pedidos ----------
+
+// datos validados por Zod (crearVentaSchema). Devuelve los campos a guardar.
+export function prepararVenta(datos) {
+  const patron = patronValido(datos);
+  const inicial = datos.inicial ?? 0;
+  if (inicial > datos.precioTotal) throw invalido('La inicial no puede ser mayor al precio total');
+  if (datos.saldoInicial != null && datos.saldoInicial > datos.precioTotal) {
+    throw invalido('El saldo actual no puede ser mayor al precio total');
+  }
+  if (datos.primerCobro && datos.primerCobro < datos.fechaVenta) {
+    throw invalido('El próximo cobro no puede ser anterior a la fecha de venta');
+  }
+  const base = datos.saldoInicial != null ? datos.saldoInicial : datos.precioTotal - inicial;
+  if (base <= 0) throw invalido('El pedido no tiene saldo por cobrar');
+  return {
+    clienteId: datos.clienteId,
+    articulo: datos.articulo,
+    precioTotal: datos.precioTotal,
+    precioContado: datos.precioContado ?? null,
+    inicial,
+    saldoInicial: datos.saldoInicial ?? null,
+    cuotaPactada: datos.cuotaPactada,
+    frecuencia: datos.frecuencia,
+    ...patron,
+    fechaVenta: datos.fechaVenta,
+    primerCobro: datos.primerCobro ?? null,
+    estado: 'ACTIVA',
+    notas: datos.notas ?? null,
+    fotoTarjetaUrl: datos.fotoTarjetaUrl ?? null,
+  };
+}
+
+// venta: plana con pagos. cambios: validados por Zod (actualizarVentaSchema).
+export function prepararCambiosVenta(venta, cambios) {
+  const fusion = { ...venta, ...cambios };
+  const out = { ...cambios };
+
+  if ('frecuencia' in cambios || 'diaSemana' in cambios || 'diasMes' in cambios) {
+    // Al cambiar de frecuencia, se ignoran los días del patrón anterior
+    const cambiaFrec = 'frecuencia' in cambios && cambios.frecuencia !== venta.frecuencia;
+    const patron = patronValido({
+      frecuencia: fusion.frecuencia,
+      diaSemana: 'diaSemana' in cambios ? cambios.diaSemana : cambiaFrec ? undefined : venta.diaSemana,
+      diasMes: 'diasMes' in cambios ? cambios.diasMes : cambiaFrec ? undefined : venta.diasMes,
+    });
+    out.frecuencia = fusion.frecuencia;
+    Object.assign(out, patron);
+  }
+
+  if (fusion.inicial > fusion.precioTotal) throw invalido('La inicial no puede ser mayor al precio total');
+  if (fusion.primerCobro && fusion.primerCobro < fusion.fechaVenta) {
+    throw invalido('El próximo cobro no puede ser anterior a la fecha de venta');
+  }
+
+  const saldo = calcularSaldo(fusion, venta.pagos);
+  if (saldo < 0) throw invalido('Con esos montos el saldo quedaría negativo', { saldo });
+
+  if ('estado' in cambios) {
+    if (cambios.estado === 'PAGADA' && saldo > 0) {
+      throw conflicto('No se puede marcar como pagada: todavía tiene saldo');
+    }
+    if (cambios.estado === 'ACTIVA' && saldo <= 0) {
+      throw conflicto('No se puede activar: el saldo ya es 0');
+    }
+  } else if (fusion.estado !== 'RECOGIDA') {
+    // Si cambió el precio o el saldo de arranque, el estado sigue al saldo
+    out.estado = saldo <= 0 ? 'PAGADA' : 'ACTIVA';
+    if (out.estado === venta.estado) delete out.estado;
+  }
+  return out;
+}
+
+// ---------- Pagos (R3, R4) ----------
+
+export function prepararPago(venta, datos, hoy) {
+  if (venta.estado !== 'ACTIVA') throw conflicto('Solo se registran pagos en pedidos activos');
+  if (datos.fecha > hoy) throw invalido('La fecha del pago no puede ser futura');
+  if (datos.fecha < venta.fechaVenta) throw invalido('La fecha del pago es anterior a la venta');
+
+  const saldo = calcularSaldo(venta, venta.pagos);
+  if (datos.monto > saldo) throw invalido(`El monto supera el saldo (S/ ${saldo.toFixed(2)})`, { saldo });
+
+  // Cobro del calendario que este pago atiende (mirando solo los pagos hasta esa fecha)
+  const pagosPrevios = venta.pagos.filter((p) => p.fecha <= datos.fecha);
+  const cobroAtendido = calendarioPendiente(venta, pagosPrevios);
+  const saldoDespues = redondear(saldo - datos.monto);
+
+  return {
+    pago: {
+      fecha: datos.fecha,
+      monto: datos.monto,
+      cobroAtendido,
+      menorACuota: esMenorACuota(datos.monto, venta.cuotaPactada, saldo),
+      nota: datos.nota ?? null,
+    },
+    saldoDespues,
+    estado: saldoDespues <= 0 ? 'PAGADA' : 'ACTIVA',
+  };
+}
+
+// Pagar todo lo que queda, aunque sea menos que la cuota, no es "menor a la cuota".
+function esMenorACuota(monto, cuota, saldoAntes) {
+  return monto < Math.min(cuota, saldoAntes);
+}
+
+// Corregir un pago (monto, fecha, nota). Devuelve cambios del pago y el nuevo estado.
+export function prepararCambiosPago(venta, pago, cambios, hoy) {
+  const nuevo = { ...pago, ...cambios };
+  if (nuevo.fecha > hoy) throw invalido('La fecha del pago no puede ser futura');
+  if (nuevo.fecha < venta.fechaVenta) throw invalido('La fecha del pago es anterior a la venta');
+
+  const otros = venta.pagos.filter((p) => p.id !== pago.id);
+  const saldoSinEste = calcularSaldo(venta, otros);
+  if (nuevo.monto > saldoSinEste) {
+    throw invalido(`El monto supera el saldo (S/ ${saldoSinEste.toFixed(2)})`, { saldo: saldoSinEste });
+  }
+  const out = { ...cambios, menorACuota: esMenorACuota(nuevo.monto, venta.cuotaPactada, saldoSinEste) };
+  if ('fecha' in cambios && cambios.fecha !== pago.fecha) {
+    out.cobroAtendido = calendarioPendiente(venta, otros.filter((p) => p.fecha <= nuevo.fecha));
+  }
+  const saldoDespues = redondear(saldoSinEste - nuevo.monto);
+  return { cambios: out, estado: estadoSegunSaldo(venta.estado, saldoDespues) };
+}
+
+// Al borrar un pago: PAGADA vuelve a ACTIVA si el saldo es > 0 (diagrama de ciclo de vida)
+export function estadoTrasBorrarPago(venta, pagoId) {
+  const saldo = calcularSaldo(venta, venta.pagos.filter((p) => p.id !== pagoId));
+  return estadoSegunSaldo(venta.estado, saldo);
+}
+
+function estadoSegunSaldo(estadoActual, saldo) {
+  if (estadoActual === 'RECOGIDA') return 'RECOGIDA';
+  return saldo <= 0 ? 'PAGADA' : 'ACTIVA';
+}
+
+// ---------- Seguimientos (R5) ----------
+
+export function validarSeguimiento({ fecha, resultado, fechaPromesa }, hoy) {
+  if (fecha > hoy) throw invalido('La fecha del seguimiento no puede ser futura');
+  if (resultado === 'PROMETIO_PAGO') {
+    if (!fechaPromesa) throw invalido('Indica la fecha en que prometió pagar');
+    if (fechaPromesa < fecha) throw invalido('La fecha prometida no puede ser anterior al seguimiento');
+  } else if (fechaPromesa) {
+    throw invalido('Solo se indica fecha prometida cuando el cliente prometió pagar');
+  }
+}
+
+export function prepararSeguimiento(venta, datos, hoy) {
+  if (venta.estado !== 'ACTIVA') throw conflicto('Solo se registran seguimientos en pedidos activos');
+  validarSeguimiento(datos, hoy);
+  return {
+    fecha: datos.fecha,
+    resultado: datos.resultado,
+    fechaPromesa: datos.resultado === 'PROMETIO_PAGO' ? datos.fechaPromesa : null,
+    nota: datos.nota ?? null,
+  };
+}
+
+export function prepararCambiosSeguimiento(seguimiento, cambios, hoy) {
+  const nuevo = { ...seguimiento, ...cambios };
+  if (nuevo.resultado !== 'PROMETIO_PAGO') nuevo.fechaPromesa = null;
+  validarSeguimiento(nuevo, hoy);
+  const out = { ...cambios };
+  if (nuevo.resultado !== 'PROMETIO_PAGO') out.fechaPromesa = null;
+  return out;
+}
+
+// ---------- Vistas ----------
+
+// Pagos con el saldo que queda después de cada uno (como la columna SALDO de la tarjeta).
+export function pagosConSaldo(venta) {
+  let saldo = baseSaldo(venta);
+  return ordenarPorFecha(venta.pagos).map((p) => {
+    saldo = redondear(saldo - p.monto);
+    return { ...p, saldoDespues: saldo };
+  });
+}
+
+// Estado de cobro de un pedido (para la ficha y el cliente).
+export function estadoCobro(venta, hoy) {
+  const saldo = calcularSaldo(venta, venta.pagos);
+  const promesa = promesaVigente(venta.seguimientos ?? [], venta.pagos);
+  const base = { saldo, proximoCobro: null, origen: null, categoria: null, diasAtraso: 0, promesa: null };
+  if (venta.estado !== 'ACTIVA' || saldo <= 0) return base;
+  const r = clasificarVenta(venta, venta.pagos, venta.seguimientos ?? [], hoy);
+  return {
+    saldo,
+    proximoCobro: r.fechaObjetivo,
+    origen: r.origen,
+    categoria: r.categoria,
+    diasAtraso: r.diasAtraso,
+    promesa: promesa ? { fecha: promesa.fecha, fechaPromesa: promesa.fechaPromesa, nota: promesa.nota ?? null } : null,
+  };
+}
+
+// Valida que un string sea fecha real (para Zod)
+export function esFechaValida(s) {
+  try {
+    parseFecha(s);
+    return true;
+  } catch {
+    return false;
+  }
+}
