@@ -89,6 +89,29 @@ export function mapDetalle(d) {
   };
 }
 
+export function mapAgregado(a) {
+  return {
+    id: a.id,
+    ventaId: a.ventaId,
+    fecha: aFecha(a.fecha),
+    productoId: a.productoId ?? null,
+    descripcion: a.descripcion,
+    cantidad: a.cantidad ?? 1,
+    precioUnitario: aNumero(a.precioUnitario),
+    nota: a.nota ?? null,
+    creadoEn: aInstante(a.creadoEn),
+  };
+}
+
+// Lo que muestran la cobranza y los listados: el artículo de la venta más lo que se agregó después.
+// `articuloBase` es lo guardado en la venta (lo que se edita).
+export function conAgregados(venta) {
+  if (!venta.agregados) return venta;
+  const extra = venta.agregados.map((a) => (a.cantidad > 1 ? `${a.cantidad} × ${a.descripcion}` : a.descripcion));
+  const txt = [venta.articulo, ...extra].join(' + ');
+  return { ...venta, articuloBase: venta.articulo, articulo: txt.length > 200 ? `${txt.slice(0, 199)}…` : txt };
+}
+
 // Venta con (opcionalmente) cliente, pagos y seguimientos incluidos.
 export function mapVenta(v) {
   if (!v) return null;
@@ -115,7 +138,8 @@ export function mapVenta(v) {
   if (v.pagos) out.pagos = v.pagos.map(mapPago);
   if (v.seguimientos) out.seguimientos = v.seguimientos.map(mapSeguimiento);
   if (v.detalles) out.detalles = v.detalles.map(mapDetalle);
-  return out;
+  if (v.agregados) out.agregados = v.agregados.map(mapAgregado);
+  return conAgregados(out);
 }
 
 // Objeto plano de la API -> datos para Prisma (solo las claves presentes).

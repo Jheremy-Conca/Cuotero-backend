@@ -1,19 +1,23 @@
 // Repositorio en memoria con la misma interfaz que repos/prisma.js.
 // Se usa en las pruebas de rutas y en el servidor local de demostración (scripts/demo.js).
+import { conAgregados } from '../lib/mapeo.js';
+
 const clonar = (o) => structuredClone(o);
 const porFecha = (a, b) => (a.fecha === b.fecha ? a.id - b.id : a.fecha < b.fecha ? -1 : 1);
 
 export function repoMemoria() {
-  const db = { clientes: [], ventas: [], pagos: [], seguimientos: [], productos: [], detalles: [] };
-  const seq = { clientes: 0, ventas: 0, pagos: 0, seguimientos: 0, productos: 0, detalles: 0 };
+  const db = { clientes: [], ventas: [], pagos: [], seguimientos: [], productos: [], detalles: [], agregados: [] };
+  const seq = { clientes: 0, ventas: 0, pagos: 0, seguimientos: 0, productos: 0, detalles: 0, agregados: 0 };
   const ahora = () => new Date().toISOString();
 
-  const ventaCompleta = (v) => ({
+  const agregadosDe = (ventaId) => db.agregados.filter((a) => a.ventaId === ventaId).sort(porFecha).map(clonar);
+  const ventaCompleta = (v) => conAgregados({
     ...clonar(v),
     cliente: clonar(db.clientes.find((c) => c.id === v.clienteId)),
     pagos: db.pagos.filter((p) => p.ventaId === v.id).sort(porFecha).map(clonar),
     seguimientos: db.seguimientos.filter((s) => s.ventaId === v.id).sort(porFecha).map(clonar),
     detalles: db.detalles.filter((d) => d.ventaId === v.id).sort((a, b) => a.id - b.id).map(clonar),
+    agregados: agregadosDe(v.id),
   });
 
   // Guarda la venta sin `detalles` y, si vienen, reemplaza sus líneas
@@ -33,7 +37,9 @@ export function repoMemoria() {
         .sort((a, b) => a.nombre.localeCompare(b.nombre))
         .map((c) => ({
           ...clonar(c),
-          ventas: db.ventas.filter((v) => v.clienteId === c.id).map((v) => ({ ...clonar(v), pagos: db.pagos.filter((p) => p.ventaId === v.id).map(clonar) })),
+          ventas: db.ventas
+            .filter((v) => v.clienteId === c.id)
+            .map((v) => conAgregados({ ...clonar(v), pagos: db.pagos.filter((p) => p.ventaId === v.id).map(clonar), agregados: agregadosDe(v.id) })),
         }));
     },
 
@@ -136,6 +142,22 @@ export function repoMemoria() {
       const p = db.productos.find((x) => x.id === id);
       Object.assign(p, clonar(datos));
       return clonar(p);
+    },
+
+    // ---------- Agregados ----------
+    async obtenerAgregado(id) {
+      const a = db.agregados.find((x) => x.id === id);
+      return a ? clonar(a) : null;
+    },
+
+    async crearAgregado(ventaId, agregado, cambiosVenta) {
+      db.agregados.push({ id: ++seq.agregados, ventaId, ...clonar(agregado), creadoEn: ahora() });
+      Object.assign(db.ventas.find((v) => v.id === ventaId), cambiosVenta);
+    },
+
+    async eliminarAgregado(id, ventaId, estado) {
+      db.agregados.splice(db.agregados.findIndex((x) => x.id === id), 1);
+      db.ventas.find((v) => v.id === ventaId).estado = estado;
     },
 
     async obtenerPago(id) {

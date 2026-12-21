@@ -23,7 +23,7 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
 
 ## Reglas (de la especificación)
 - Fechas como texto `YYYY-MM-DD` de punta a punta; "hoy" siempre `hoyLima()`, nunca la hora del servidor.
-- El saldo **nunca se guarda**: `saldoInicial − Σpagos` o `precioTotal − inicial − Σpagos`.
+- El saldo **nunca se guarda**: `(saldoInicial ó precioTotal − inicial) + Σagregados − Σpagos`.
 - Pago de monto libre: > 0 y ≤ saldo; `menorACuota` es solo informativo; saldo 0 ⇒ `PAGADA`; borrar/corregir pago recalcula `PAGADA`/`ACTIVA` (`RECOGIDA` es manual y no cambia sola).
 - Al registrar un pago se guarda `cobroAtendido` (calendario pendiente con los pagos hasta esa fecha).
 - Promesa vigente = último seguimiento si es `PROMETIO_PAGO` y no hay pago con fecha ≥ la del seguimiento.
@@ -31,6 +31,11 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
 - Catálogo (`/productos`): se archiva (`activo: false`), nunca se borra; nombre único entre los activos (409).
 - Pedido con líneas: `POST/PATCH /ventas` con `detalles: [{ productoId?, descripcion?, cantidad, precioUnitario }]`. El `articulo` se arma solo (`resumenDetalles`); `PATCH` con `detalles` reemplaza todas las líneas. Pedidos sin líneas siguen con `articulo` de texto. Los pagos y la cobranza son del pedido completo, no de cada línea.
 - Stock (fase 1 = solo catálogo y líneas): aún no hay movimientos ni stock calculado. Diseño completo: ver documento "Cuotero: diseño del control de stock".
+- Agregados (`POST /ventas/:id/agregados`, `DELETE /agregados/:id`): producto que el cliente suma a un pedido en curso, con su fecha.
+  Sube el saldo por `cantidad × precioUnitario`; no cambia `precioTotal` ni los pagos anteriores. Puede traer nueva `cuotaPactada`.
+  Un pedido `PAGADA` vuelve a `ACTIVA` y su calendario arranca desde la fecha del agregado; `RECOGIDA` no acepta agregados (409).
+  La API devuelve `articulo` = artículo + agregados (para mostrar) y `articuloBase` (lo guardado, lo que se edita).
+  Quitar un agregado no puede dejar el saldo negativo.
 - Errores JSON `{ error, detalles? }` en español; nunca devolver errores internos (ver `onError`).
 - Todo bajo `/api` con `Authorization: Bearer <token Supabase>`; solo pasa `OWNER_EMAIL`. CORS solo `WEB_ORIGIN`.
 - Fotos: bucket privado; en la BD se guarda la **ruta** (`tarjetas/<uuid>.jpg`), la API devuelve `fotoUrl` firmada.

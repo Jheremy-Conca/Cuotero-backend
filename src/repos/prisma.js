@@ -2,11 +2,11 @@
 // Devuelve siempre objetos planos (ver src/lib/mapeo.js).
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { aDatosPrisma, mapCliente, mapPago, mapProducto, mapSeguimiento, mapVenta } from '../lib/mapeo.js';
+import { aDatosPrisma, mapAgregado, mapCliente, mapPago, mapProducto, mapSeguimiento, mapVenta } from '../lib/mapeo.js';
 
 const ordenFecha = { orderBy: [{ fecha: 'asc' }, { id: 'asc' }] };
 const lineas = { orderBy: { id: 'asc' } };
-const detalleVenta = { cliente: true, pagos: ordenFecha, seguimientos: ordenFecha, detalles: lineas };
+const detalleVenta = { cliente: true, pagos: ordenFecha, seguimientos: ordenFecha, detalles: lineas, agregados: ordenFecha };
 
 // Separa las líneas del resto de campos de la venta
 function conLineas(datos, reemplazar) {
@@ -42,7 +42,7 @@ export function repoPrisma(prisma) {
         where,
         orderBy: { nombre: 'asc' },
         take: 200,
-        include: { ventas: { include: { pagos: true } } },
+        include: { ventas: { include: { pagos: true, agregados: true } } },
       });
       return filas.map((c) => ({ ...mapCliente(c), ventas: c.ventas.map(mapVenta) }));
     },
@@ -51,7 +51,7 @@ export function repoPrisma(prisma) {
       const c = await prisma.cliente.findUnique({
         where: { id },
         include: {
-          ventas: { include: { pagos: ordenFecha, seguimientos: ordenFecha, detalles: lineas }, orderBy: { fechaVenta: 'desc' } },
+          ventas: { include: { pagos: ordenFecha, seguimientos: ordenFecha, detalles: lineas, agregados: ordenFecha }, orderBy: { fechaVenta: 'desc' } },
         },
       });
       return c ? { ...mapCliente(c), ventas: c.ventas.map(mapVenta) } : null;
@@ -127,6 +127,26 @@ export function repoPrisma(prisma) {
 
     async actualizarProducto(id, datos) {
       return mapProducto(await prisma.producto.update({ where: { id }, data: datos }));
+    },
+
+    // ---------- Agregados ----------
+    async obtenerAgregado(id) {
+      const a = await prisma.agregado.findUnique({ where: { id } });
+      return a ? mapAgregado(a) : null;
+    },
+
+    async crearAgregado(ventaId, agregado, cambiosVenta) {
+      await prisma.$transaction([
+        prisma.agregado.create({ data: { ventaId, ...aDatosPrisma(agregado) } }),
+        ...(Object.keys(cambiosVenta).length ? [prisma.venta.update({ where: { id: ventaId }, data: cambiosVenta })] : []),
+      ]);
+    },
+
+    async eliminarAgregado(id, ventaId, estado) {
+      await prisma.$transaction([
+        prisma.agregado.delete({ where: { id } }),
+        prisma.venta.update({ where: { id: ventaId }, data: { estado } }),
+      ]);
     },
 
     async obtenerPago(id) {
