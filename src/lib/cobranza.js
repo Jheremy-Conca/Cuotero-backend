@@ -8,9 +8,29 @@ function ordenar(arr) {
   return [...arr].sort((a, b) => (a.fecha === b.fecha ? (a.id ?? 0) - (b.id ?? 0) : a.fecha < b.fecha ? -1 : 1));
 }
 
+export const montoAgregado = (a) => redondear(a.cantidad * a.precioUnitario);
+
+// saldo = base − Σpagos + Σagregados (productos sumados al pedido después de la venta)
 export function calcularSaldo(venta, pagos) {
   const base = venta.saldoInicial != null ? venta.saldoInicial : venta.precioTotal - venta.inicial;
-  return redondear(base - pagos.reduce((acc, p) => acc + p.monto, 0));
+  const agregado = (venta.agregados ?? []).reduce((acc, a) => acc + montoAgregado(a), 0);
+  return redondear(base + agregado - pagos.reduce((acc, p) => acc + p.monto, 0));
+}
+
+// Pagos y agregados en orden (un agregado va antes que los pagos del mismo día), cada uno
+// con el saldo que queda después, como la columna SALDO de la tarjeta.
+// tipo: 'pago' | 'agregado'; saldoAntes sirve para saber si un agregado reabrió un pedido ya pagado.
+export function lineaDeTiempo(venta, pagos) {
+  let saldo = venta.saldoInicial != null ? venta.saldoInicial : venta.precioTotal - venta.inicial;
+  const movs = [
+    ...(venta.agregados ?? []).map((a) => ({ tipo: 'agregado', orden: 0, x: a })),
+    ...pagos.map((p) => ({ tipo: 'pago', orden: 1, x: p })),
+  ].sort((a, b) => (a.x.fecha !== b.x.fecha ? (a.x.fecha < b.x.fecha ? -1 : 1) : a.orden - b.orden || (a.x.id ?? 0) - (b.x.id ?? 0)));
+  return movs.map(({ tipo, x }) => {
+    const saldoAntes = redondear(saldo);
+    saldo = redondear(tipo === 'pago' ? saldo - x.monto : saldo + montoAgregado(x));
+    return { tipo, item: x, saldoAntes, saldoDespues: saldo };
+  });
 }
 
 function patronDe(venta) {
@@ -20,7 +40,14 @@ function patronDe(venta) {
 // Próxima fecha de cobro según el calendario pactado (sin mirar promesas).
 // Después de un pago, vuelve al patrón: primera fecha posterior al cobro que ese pago atendió
 // (o a la fecha del pago, si fue posterior).
+// Si un agregado reabrió un pedido que ya estaba pagado, el calendario arranca de nuevo desde
+// la fecha del agregado (no se cuentan como atrasados los meses en que no debía nada).
 export function calendarioPendiente(venta, pagos) {
+  const tl = lineaDeTiempo(venta, pagos);
+  const reabrio = tl.findLastIndex((m) => m.tipo === 'agregado' && m.saldoAntes <= 0);
+  if (reabrio >= 0 && !tl.slice(reabrio).some((m) => m.tipo === 'pago')) {
+    return proximaFechaPatron(patronDe(venta), tl[reabrio].item.fecha);
+  }
   const ultimo = ordenar(pagos).at(-1);
   if (!ultimo) return venta.primerCobro ?? proximaFechaPatron(patronDe(venta), venta.fechaVenta);
   const base = ultimo.cobroAtendido && ultimo.cobroAtendido > ultimo.fecha ? ultimo.cobroAtendido : ultimo.fecha;
