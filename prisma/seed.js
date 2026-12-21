@@ -40,7 +40,24 @@ async function main() {
     console.log(`La base ya tiene ${existentes} clientes. Usa "npm run db:seed -- --forzar" para borrar todo y volver a sembrar.`);
     return;
   }
-  await prisma.$transaction([prisma.pago.deleteMany(), prisma.seguimiento.deleteMany(), prisma.venta.deleteMany(), prisma.cliente.deleteMany()]);
+  await prisma.$transaction([
+    prisma.pago.deleteMany(),
+    prisma.seguimiento.deleteMany(),
+    prisma.ventaDetalle.deleteMany(),
+    prisma.venta.deleteMany(),
+    prisma.cliente.deleteMany(),
+    prisma.producto.deleteMany(),
+  ]);
+
+  // Catálogo de ejemplo (productos inventados)
+  await prisma.producto.createMany({
+    data: [
+      { nombre: 'Ropero demo 2 puertas', categoria: 'Roperos', precioCuotas: 650, precioContado: 550, stockMinimo: 2 },
+      { nombre: 'Colchón demo 2 plazas', categoria: 'Colchones', precioCuotas: 450, stockMinimo: 2 },
+      { nombre: 'Mesa demo de plástico', categoria: 'Mesas', precioCuotas: 600 },
+      { nombre: 'Mueble demo a medida', categoria: 'A pedido', controlaStock: false },
+    ],
+  });
 
   for (const t of ventas) {
     const { cliente, venta: extraVenta } = extra[t.tarjeta];

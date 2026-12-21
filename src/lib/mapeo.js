@@ -62,6 +62,33 @@ export function mapSeguimiento(s) {
   };
 }
 
+export function mapProducto(p) {
+  if (!p) return null;
+  return {
+    id: p.id,
+    nombre: p.nombre,
+    categoria: p.categoria ?? null,
+    precioCuotas: aNumero(p.precioCuotas),
+    precioContado: aNumero(p.precioContado),
+    stockMinimo: p.stockMinimo ?? 0,
+    controlaStock: p.controlaStock ?? true,
+    activo: p.activo ?? true,
+    creadoEn: aInstante(p.creadoEn),
+  };
+}
+
+export function mapDetalle(d) {
+  return {
+    id: d.id,
+    ventaId: d.ventaId,
+    productoId: d.productoId ?? null,
+    descripcion: d.descripcion,
+    cantidad: d.cantidad,
+    precioUnitario: aNumero(d.precioUnitario),
+    cantidadRecogida: d.cantidadRecogida ?? 0,
+  };
+}
+
 // Venta con (opcionalmente) cliente, pagos y seguimientos incluidos.
 export function mapVenta(v) {
   if (!v) return null;
@@ -87,6 +114,7 @@ export function mapVenta(v) {
   if (v.cliente) out.cliente = mapCliente(v.cliente);
   if (v.pagos) out.pagos = v.pagos.map(mapPago);
   if (v.seguimientos) out.seguimientos = v.seguimientos.map(mapSeguimiento);
+  if (v.detalles) out.detalles = v.detalles.map(mapDetalle);
   return out;
 }
 
