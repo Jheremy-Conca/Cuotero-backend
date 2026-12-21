@@ -2,7 +2,7 @@
 // token, el storage y el reloj se inyectan (Prisma/Supabase en el Worker; memoria en pruebas).
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { ErrorApi, invalido, noEncontrado } from './lib/errores.js';
+import { ErrorApi, conflicto, invalido, noEncontrado } from './lib/errores.js';
 import { hoyLima } from './lib/fechas.js';
 import { armarCobranza, calcularSaldo } from './lib/cobranza.js';
 import * as op from './lib/operaciones.js';
@@ -145,10 +145,17 @@ export function crearApp(deps) {
     return c.json(ventas.map((x) => ({ ...resumenVenta(x, hoy()), cliente: x.cliente })));
   });
 
+  // Resuelve las líneas contra el catálogo y arma el `articulo`
+  async function lineas(repo, detalles, yaUsados) {
+    const ids = [...new Set(detalles.map((d) => d.productoId).filter(Boolean))];
+    return op.prepararDetalles(detalles, await repo.productosPorIds(ids), yaUsados);
+  }
+
   api.post('/ventas', async (c) => {
     const datos = validar(v.crearVentaSchema, await cuerpo(c));
     const repo = c.get('repo');
     if (!(await repo.clienteExiste(datos.clienteId))) throw noEncontrado('Cliente');
+    if (datos.detalles) Object.assign(datos, await lineas(repo, datos.detalles));
     const venta = await repo.crearVenta(op.prepararVenta(datos));
     return c.json(await fichaVenta(c, venta), 201);
   });
@@ -165,6 +172,10 @@ export function crearApp(deps) {
     const repo = c.get('repo');
     const venta = await repo.obtenerVenta(id);
     if (!venta) throw noEncontrado('Pedido');
+    if (cambios.detalles) {
+      const yaUsados = new Set((venta.detalles ?? []).map((d) => d.productoId).filter(Boolean));
+      Object.assign(cambios, await lineas(repo, cambios.detalles, yaUsados));
+    }
     const actualizada = await repo.actualizarVenta(id, op.prepararCambiosVenta(venta, cambios));
     return c.json(await fichaVenta(c, actualizada));
   });
@@ -186,6 +197,37 @@ export function crearApp(deps) {
       fotoUrl,
     };
   }
+
+  // ---------- Productos (catálogo) ----------
+  api.get('/productos', async (c) => {
+    const filtros = validar(v.listarProductosQuery, c.req.query());
+    return c.json(await c.get('repo').listarProductos(filtros));
+  });
+
+  api.post('/productos', async (c) => {
+    const datos = validar(v.crearProductoSchema, await cuerpo(c));
+    const repo = c.get('repo');
+    if (await repo.productoActivoConNombre(datos.nombre)) throw conflicto(`Ya existe el producto “${datos.nombre}”`);
+    return c.json(await repo.crearProducto(datos), 201);
+  });
+
+  api.get('/productos/:id', async (c) => {
+    const p = await c.get('repo').obtenerProducto(idDe(c));
+    if (!p) throw noEncontrado('Producto');
+    return c.json(p);
+  });
+
+  api.put('/productos/:id', async (c) => {
+    const id = idDe(c);
+    const datos = validar(v.actualizarProductoSchema, await cuerpo(c));
+    const repo = c.get('repo');
+    const actual = await repo.obtenerProducto(id);
+    if (!actual) throw noEncontrado('Producto');
+    const nombre = datos.nombre ?? actual.nombre;
+    const quedaActivo = datos.activo ?? actual.activo;
+    if (quedaActivo && (await repo.productoActivoConNombre(nombre, id))) throw conflicto(`Ya existe el producto “${nombre}”`);
+    return c.json(await repo.actualizarProducto(id, datos));
+  });
 
   // ---------- Pagos ----------
   api.post('/ventas/:id/pagos', async (c) => {

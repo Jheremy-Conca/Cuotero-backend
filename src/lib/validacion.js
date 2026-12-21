@@ -53,23 +53,59 @@ export const actualizarClienteSchema = crearClienteSchema.partial();
 
 export const buscarClientesQuery = z.object({ q: z.string().trim().max(120).optional() });
 
-// ---------- Ventas ----------
-export const crearVentaSchema = z.object({
-  clienteId: id,
-  articulo: texto(200),
-  precioTotal: montoPositivo,
+// ---------- Productos (catálogo) ----------
+const booleanoQuery = z.enum(['true', 'false']).transform((v) => v === 'true');
+
+export const crearProductoSchema = z.object({
+  nombre: z.string().trim().min(2, 'Mínimo 2 caracteres').max(80),
+  categoria: textoOpcional(60),
+  precioCuotas: montoPositivo.nullish(),
   precioContado: montoPositivo.nullish(),
-  inicial: montoNoNegativo.optional(),
-  saldoInicial: montoPositivo.nullish(),
-  cuotaPactada: montoPositivo,
-  frecuencia,
-  diaSemana: diaSemana.nullish(),
-  diasMes: diasMes.optional(),
-  fechaVenta: fecha,
-  primerCobro: fecha.nullish(),
-  notas: textoOpcional(2000),
-  fotoTarjetaUrl: rutaFoto.nullish(),
+  stockMinimo: z.number().int().min(0).max(9999).optional(),
+  controlaStock: z.boolean().optional(),
 });
+export const actualizarProductoSchema = crearProductoSchema
+  .extend({ activo: z.boolean() })
+  .partial()
+  .refine((o) => Object.keys(o).length > 0, 'No hay cambios');
+
+export const listarProductosQuery = z.object({
+  q: z.string().trim().max(80).optional(),
+  activo: booleanoQuery.optional(),
+});
+
+// Línea de un pedido: un producto del catálogo o un texto libre
+export const detalleSchema = z
+  .object({
+    productoId: id.nullish(),
+    descripcion: textoOpcional(120),
+    cantidad: z.number().int('Cantidad entera').min(1, 'Cantidad mínima 1').max(999),
+    precioUnitario: montoPositivo,
+  })
+  .refine((d) => d.productoId || d.descripcion, { message: 'Elige un producto o escribe la descripción', path: ['descripcion'] });
+
+const detalles = z.array(detalleSchema).min(1, 'Agrega al menos un producto').max(20, 'Máximo 20 productos por pedido');
+
+// ---------- Ventas ----------
+export const crearVentaSchema = z
+  .object({
+    clienteId: id,
+    articulo: texto(200).optional(), // texto libre (pedidos sin líneas); con líneas se arma solo
+    detalles: detalles.optional(),
+    precioTotal: montoPositivo,
+    precioContado: montoPositivo.nullish(),
+    inicial: montoNoNegativo.optional(),
+    saldoInicial: montoPositivo.nullish(),
+    cuotaPactada: montoPositivo,
+    frecuencia,
+    diaSemana: diaSemana.nullish(),
+    diasMes: diasMes.optional(),
+    fechaVenta: fecha,
+    primerCobro: fecha.nullish(),
+    notas: textoOpcional(2000),
+    fotoTarjetaUrl: rutaFoto.nullish(),
+  })
+  .refine((o) => o.articulo || o.detalles, { message: 'Escribe el artículo o agrega productos', path: ['articulo'] });
 
 export const actualizarVentaSchema = z
   .object({
@@ -87,6 +123,7 @@ export const actualizarVentaSchema = z
     estado: estadoVenta,
     notas: textoOpcional(2000),
     fotoTarjetaUrl: rutaFoto.nullable(),
+    detalles, // reemplaza todas las líneas del pedido
   })
   .partial()
   .refine((o) => Object.keys(o).length > 0, 'No hay cambios');

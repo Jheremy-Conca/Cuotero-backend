@@ -4,8 +4,8 @@ const clonar = (o) => structuredClone(o);
 const porFecha = (a, b) => (a.fecha === b.fecha ? a.id - b.id : a.fecha < b.fecha ? -1 : 1);
 
 export function repoMemoria() {
-  const db = { clientes: [], ventas: [], pagos: [], seguimientos: [] };
-  const seq = { clientes: 0, ventas: 0, pagos: 0, seguimientos: 0 };
+  const db = { clientes: [], ventas: [], pagos: [], seguimientos: [], productos: [], detalles: [] };
+  const seq = { clientes: 0, ventas: 0, pagos: 0, seguimientos: 0, productos: 0, detalles: 0 };
   const ahora = () => new Date().toISOString();
 
   const ventaCompleta = (v) => ({
@@ -13,7 +13,15 @@ export function repoMemoria() {
     cliente: clonar(db.clientes.find((c) => c.id === v.clienteId)),
     pagos: db.pagos.filter((p) => p.ventaId === v.id).sort(porFecha).map(clonar),
     seguimientos: db.seguimientos.filter((s) => s.ventaId === v.id).sort(porFecha).map(clonar),
+    detalles: db.detalles.filter((d) => d.ventaId === v.id).sort((a, b) => a.id - b.id).map(clonar),
   });
+
+  // Guarda la venta sin `detalles` y, si vienen, reemplaza sus líneas
+  const guardarLineas = (ventaId, detalles) => {
+    if (!detalles) return;
+    db.detalles = db.detalles.filter((d) => d.ventaId !== ventaId);
+    for (const d of detalles) db.detalles.push({ id: ++seq.detalles, ventaId, ...clonar(d) });
+  };
 
   const repo = {
     _db: db,
@@ -69,16 +77,65 @@ export function repoMemoria() {
       return v ? ventaCompleta(v) : null;
     },
 
-    async crearVenta(datos) {
+    async crearVenta({ detalles, ...datos }) {
       const v = { id: ++seq.ventas, ...clonar(datos), creadoEn: ahora() };
       db.ventas.push(v);
+      guardarLineas(v.id, detalles);
       return ventaCompleta(v);
     },
 
-    async actualizarVenta(id, datos) {
+    async actualizarVenta(id, { detalles, ...datos }) {
       const v = db.ventas.find((x) => x.id === id);
       Object.assign(v, clonar(datos));
+      guardarLineas(id, detalles);
       return ventaCompleta(v);
+    },
+
+    // ---------- Productos ----------
+    async listarProductos({ q, activo } = {}) {
+      const t = (q ?? '').toLowerCase();
+      return db.productos
+        .filter((p) => activo === undefined || p.activo === activo)
+        .filter((p) => !t || p.nombre.toLowerCase().includes(t) || (p.categoria ?? '').toLowerCase().includes(t))
+        .sort((a, b) => a.nombre.localeCompare(b.nombre))
+        .map(clonar);
+    },
+
+    async obtenerProducto(id) {
+      const p = db.productos.find((x) => x.id === id);
+      return p ? clonar(p) : null;
+    },
+
+    async productosPorIds(ids) {
+      return db.productos.filter((p) => ids.includes(p.id)).map(clonar);
+    },
+
+    async productoActivoConNombre(nombre, exceptoId) {
+      const n = nombre.toLowerCase();
+      const p = db.productos.find((x) => x.activo && x.nombre.toLowerCase() === n && x.id !== exceptoId);
+      return p ? clonar(p) : null;
+    },
+
+    async crearProducto(datos) {
+      const p = {
+        id: ++seq.productos,
+        categoria: null,
+        precioCuotas: null,
+        precioContado: null,
+        stockMinimo: 0,
+        controlaStock: true,
+        activo: true,
+        ...clonar(datos),
+        creadoEn: ahora(),
+      };
+      db.productos.push(p);
+      return clonar(p);
+    },
+
+    async actualizarProducto(id, datos) {
+      const p = db.productos.find((x) => x.id === id);
+      Object.assign(p, clonar(datos));
+      return clonar(p);
     },
 
     async obtenerPago(id) {
