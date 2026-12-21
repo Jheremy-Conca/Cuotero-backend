@@ -14,8 +14,8 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      // Crear con: npx wrangler hyperdrive create cuotero-db --connection-string="<URL directa de Supabase>"
-      "id": "REEMPLAZAR_CON_ID_DE_HYPERDRIVE",
+      // cuotero-db (creado con: npx wrangler hyperdrive create cuotero-db --connection-string="<URL de Supabase>" --caching-disabled)
+      "id": "88c369e27fd3480cb515f8c9f65de829",
       // Para `wrangler dev`: conexión local directa a Supabase (o a un Postgres local)
       "localConnectionString": "postgresql://postgres:postgres@localhost:5432/postgres"
     }
