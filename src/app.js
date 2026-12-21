@@ -27,7 +27,7 @@ const idDe = (c) => validar(v.idParam, { id: c.req.param('id') }).id;
 
 // Resumen de un pedido para listados (cliente, búsqueda)
 function resumenVenta(venta, hoy) {
-  const { pagos, seguimientos, cliente, ...resto } = venta;
+  const { pagos, seguimientos, cliente, agregados, ...resto } = venta;
   return { ...resto, ...op.estadoCobro({ ...venta, seguimientos: seguimientos ?? [] }, hoy) };
 }
 
@@ -191,7 +191,7 @@ export function crearApp(deps) {
     }
     return {
       ...venta,
-      pagos: op.pagosConSaldo(venta),
+      ...op.historialConSaldo(venta),
       seguimientos: op.ordenarPorFecha(venta.seguimientos),
       cobro: op.estadoCobro(venta, hoy()),
       fotoUrl,
@@ -227,6 +227,29 @@ export function crearApp(deps) {
     const quedaActivo = datos.activo ?? actual.activo;
     if (quedaActivo && (await repo.productoActivoConNombre(nombre, id))) throw conflicto(`Ya existe el producto “${nombre}”`);
     return c.json(await repo.actualizarProducto(id, datos));
+  });
+
+  // ---------- Agregados (producto sumado a un pedido en curso) ----------
+  api.post('/ventas/:id/agregados', async (c) => {
+    const id = idDe(c);
+    const datos = validar(v.crearAgregadoSchema, await cuerpo(c));
+    const repo = c.get('repo');
+    const venta = await repo.obtenerVenta(id);
+    if (!venta) throw noEncontrado('Pedido');
+    const producto = datos.productoId ? await repo.obtenerProducto(datos.productoId) : null;
+    const { agregado, cambiosVenta } = op.prepararAgregado(venta, { ...datos, fecha: datos.fecha ?? hoy() }, producto, hoy());
+    await repo.crearAgregado(id, agregado, cambiosVenta);
+    return c.json(await fichaVenta(c, await repo.obtenerVenta(id)), 201);
+  });
+
+  api.delete('/agregados/:id', async (c) => {
+    const id = idDe(c);
+    const repo = c.get('repo');
+    const agregado = await repo.obtenerAgregado(id);
+    if (!agregado) throw noEncontrado('Producto agregado');
+    const venta = await repo.obtenerVenta(agregado.ventaId);
+    await repo.eliminarAgregado(id, venta.id, op.estadoTrasBorrarAgregado(venta, id));
+    return c.json(await fichaVenta(c, await repo.obtenerVenta(venta.id)));
   });
 
   // ---------- Pagos ----------

@@ -128,6 +128,19 @@ export const actualizarVentaSchema = z
   .partial()
   .refine((o) => Object.keys(o).length > 0, 'No hay cambios');
 
+// Producto que se suma a un pedido en curso
+export const crearAgregadoSchema = z
+  .object({
+    productoId: id.nullish(),
+    descripcion: textoOpcional(120),
+    cantidad: z.number().int('Cantidad entera').min(1, 'Cantidad mínima 1').max(999).optional(),
+    precioUnitario: montoPositivo,
+    fecha: fecha.optional(), // por defecto hoy (Lima)
+    cuotaPactada: montoPositivo.optional(), // nueva cuota, si cambia
+    nota: textoOpcional(500),
+  })
+  .refine((d) => d.productoId || d.descripcion, { message: 'Elige un producto o escribe la descripción', path: ['descripcion'] });
+
 export const listarVentasQuery = z.object({
   estado: estadoVenta.optional(),
   clienteId: id.optional(),

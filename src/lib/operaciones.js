@@ -1,7 +1,7 @@
 // Reglas para crear y corregir pedidos, pagos y seguimientos (R1, R3, R4, R5, R8).
 // Pura: recibe objetos planos (fechas "YYYY-MM-DD", montos number) y devuelve
 // lo que hay que guardar, o lanza ErrorApi. No toca la base de datos.
-import { calcularSaldo, calendarioPendiente, clasificarVenta, promesaVigente } from './cobranza.js';
+import { calcularSaldo, calendarioPendiente, clasificarVenta, lineaDeTiempo, montoAgregado, promesaVigente } from './cobranza.js';
 import { normalizarPatron, parseFecha } from './fechas.js';
 import { invalido, conflicto } from './errores.js';
 
@@ -13,10 +13,6 @@ function patronValido(datos) {
   } catch (e) {
     throw invalido(e.message);
   }
-}
-
-function baseSaldo(venta) {
-  return venta.saldoInicial != null ? venta.saldoInicial : venta.precioTotal - venta.inicial;
 }
 
 // Ordena por fecha y luego por id, igual que cobranza.js
@@ -127,6 +123,45 @@ export function prepararCambiosVenta(venta, cambios) {
   return out;
 }
 
+// ---------- Agregados (producto sumado a un pedido en curso) ----------
+
+/**
+ * @param {object} venta    plana con pagos y agregados
+ * @param {object} datos    validados por crearAgregadoSchema, con `fecha` ya resuelta
+ * @param {object|null} producto  del catálogo, si vino productoId
+ * Devuelve { agregado, cambiosVenta } (cambiosVenta: estado y/o cuotaPactada)
+ */
+export function prepararAgregado(venta, datos, producto, hoy) {
+  if (venta.estado === 'RECOGIDA') throw conflicto('Este pedido fue recogido: crea un pedido nuevo');
+  if (datos.fecha > hoy) throw invalido('La fecha no puede ser futura');
+  if (datos.fecha < venta.fechaVenta) throw invalido('La fecha no puede ser anterior a la venta');
+  if (datos.productoId) {
+    if (!producto) throw invalido('El producto ya no existe');
+    if (!producto.activo) throw invalido(`El producto “${producto.nombre}” está archivado`);
+  }
+  const agregado = {
+    fecha: datos.fecha,
+    productoId: producto?.id ?? null,
+    descripcion: producto?.nombre ?? datos.descripcion,
+    cantidad: datos.cantidad ?? 1,
+    precioUnitario: datos.precioUnitario,
+    nota: datos.nota ?? null,
+  };
+  const cambiosVenta = {};
+  if (venta.estado !== 'ACTIVA') cambiosVenta.estado = 'ACTIVA'; // un pedido pagado vuelve a tener saldo
+  if (datos.cuotaPactada != null && datos.cuotaPactada !== venta.cuotaPactada) cambiosVenta.cuotaPactada = datos.cuotaPactada;
+  const saldoDespues = calcularSaldo({ ...venta, agregados: [...(venta.agregados ?? []), agregado] }, venta.pagos);
+  return { agregado, cambiosVenta, saldoDespues };
+}
+
+// Al quitar un agregado (si se anotó por error): no puede dejar el saldo negativo
+export function estadoTrasBorrarAgregado(venta, agregadoId) {
+  const otros = (venta.agregados ?? []).filter((a) => a.id !== agregadoId);
+  const saldo = calcularSaldo({ ...venta, agregados: otros }, venta.pagos);
+  if (saldo < 0) throw invalido('No se puede quitar: los pagos ya superan el saldo sin este producto', { saldo });
+  return estadoSegunSaldo(venta.estado, saldo);
+}
+
 // ---------- Pagos (R3, R4) ----------
 
 export function prepararPago(venta, datos, hoy) {
@@ -224,13 +259,11 @@ export function prepararCambiosSeguimiento(seguimiento, cambios, hoy) {
 
 // ---------- Vistas ----------
 
-// Pagos con el saldo que queda después de cada uno (como la columna SALDO de la tarjeta).
-export function pagosConSaldo(venta) {
-  let saldo = baseSaldo(venta);
-  return ordenarPorFecha(venta.pagos).map((p) => {
-    saldo = redondear(saldo - p.monto);
-    return { ...p, saldoDespues: saldo };
-  });
+// Pagos y agregados con el saldo que queda después de cada uno (como la columna SALDO de la tarjeta).
+export function historialConSaldo(venta) {
+  const tl = lineaDeTiempo(venta, venta.pagos);
+  const de = (tipo) => tl.filter((m) => m.tipo === tipo).map((m) => ({ ...m.item, saldoDespues: m.saldoDespues }));
+  return { pagos: de('pago'), agregados: de('agregado').map((a) => ({ ...a, monto: montoAgregado(a) })) };
 }
 
 // Estado de cobro de un pedido (para la ficha y el cliente).

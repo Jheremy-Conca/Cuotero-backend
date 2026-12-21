@@ -43,6 +43,7 @@ async function main() {
   await prisma.$transaction([
     prisma.pago.deleteMany(),
     prisma.seguimiento.deleteMany(),
+    prisma.agregado.deleteMany(),
     prisma.ventaDetalle.deleteMany(),
     prisma.venta.deleteMany(),
     prisma.cliente.deleteMany(),

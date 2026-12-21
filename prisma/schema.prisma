@@ -82,6 +82,7 @@ model Venta {
   pagos          Pago[]
   seguimientos   Seguimiento[]
   detalles       VentaDetalle[]
+  agregados      Agregado[]
 
   @@index([clienteId])
   @@index([estado])
@@ -99,6 +100,7 @@ model Producto {
   activo        Boolean        @default(true)
   creadoEn      DateTime       @default(now())
   detalles      VentaDetalle[]
+  agregados     Agregado[]
 
   @@index([nombre])
 }
@@ -145,4 +147,23 @@ model Seguimiento {
   creadoEn     DateTime             @default(now())
 
   @@index([ventaId, fecha])
+}
+
+// Producto que el cliente sumó a un pedido ya en curso (como "Saldo cubrecama" en la tarjeta).
+// Sube el saldo por cantidad × precioUnitario desde su fecha; los pagos anteriores no cambian.
+model Agregado {
+  id             Int       @id @default(autoincrement())
+  ventaId        Int
+  venta          Venta     @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  fecha          DateTime  @db.Date
+  productoId     Int?
+  producto       Producto? @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  descripcion    String // nombre al momento de agregarlo
+  cantidad       Int       @default(1)
+  precioUnitario Decimal   @db.Decimal(10, 2)
+  nota           String?
+  creadoEn       DateTime  @default(now())
+
+  @@index([ventaId, fecha])
+  @@index([productoId])
 }
