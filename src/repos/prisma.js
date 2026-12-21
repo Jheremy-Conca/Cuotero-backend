@@ -2,10 +2,21 @@
 // Devuelve siempre objetos planos (ver src/lib/mapeo.js).
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { aDatosPrisma, mapCliente, mapPago, mapSeguimiento, mapVenta } from '../lib/mapeo.js';
+import { aDatosPrisma, mapCliente, mapPago, mapProducto, mapSeguimiento, mapVenta } from '../lib/mapeo.js';
 
 const ordenFecha = { orderBy: [{ fecha: 'asc' }, { id: 'asc' }] };
-const detalleVenta = { cliente: true, pagos: ordenFecha, seguimientos: ordenFecha };
+const lineas = { orderBy: { id: 'asc' } };
+const detalleVenta = { cliente: true, pagos: ordenFecha, seguimientos: ordenFecha, detalles: lineas };
+
+// Separa las líneas del resto de campos de la venta
+function conLineas(datos, reemplazar) {
+  const { detalles, ...resto } = datos;
+  const data = aDatosPrisma(resto);
+  if (detalles) {
+    data.detalles = { ...(reemplazar && { deleteMany: {} }), create: detalles };
+  }
+  return data;
+}
 
 export function crearPrisma(connectionString) {
   // Un cliente por request: en Workers no se reutilizan conexiones entre requests
@@ -39,7 +50,9 @@ export function repoPrisma(prisma) {
     async obtenerCliente(id) {
       const c = await prisma.cliente.findUnique({
         where: { id },
-        include: { ventas: { include: { pagos: ordenFecha, seguimientos: ordenFecha }, orderBy: { fechaVenta: 'desc' } } },
+        include: {
+          ventas: { include: { pagos: ordenFecha, seguimientos: ordenFecha, detalles: lineas }, orderBy: { fechaVenta: 'desc' } },
+        },
       });
       return c ? { ...mapCliente(c), ventas: c.ventas.map(mapVenta) } : null;
     },
@@ -70,12 +83,50 @@ export function repoPrisma(prisma) {
     },
 
     async crearVenta(datos) {
-      const v = await prisma.venta.create({ data: aDatosPrisma(datos), include: detalleVenta });
+      const v = await prisma.venta.create({ data: conLineas(datos, false), include: detalleVenta });
       return mapVenta(v);
     },
 
     async actualizarVenta(id, datos) {
-      return mapVenta(await prisma.venta.update({ where: { id }, data: aDatosPrisma(datos), include: detalleVenta }));
+      // Prisma hace el update anidado (borrar y crear líneas) en una sola transacción
+      return mapVenta(await prisma.venta.update({ where: { id }, data: conLineas(datos, true), include: detalleVenta }));
+    },
+
+    // ---------- Productos ----------
+    async listarProductos({ q, activo } = {}) {
+      const filas = await prisma.producto.findMany({
+        where: {
+          ...(activo !== undefined && { activo }),
+          ...(q && { OR: [{ nombre: { contains: q, mode: 'insensitive' } }, { categoria: { contains: q, mode: 'insensitive' } }] }),
+        },
+        orderBy: { nombre: 'asc' },
+        take: 500,
+      });
+      return filas.map(mapProducto);
+    },
+
+    async obtenerProducto(id) {
+      return mapProducto(await prisma.producto.findUnique({ where: { id } }));
+    },
+
+    async productosPorIds(ids) {
+      if (!ids.length) return [];
+      return (await prisma.producto.findMany({ where: { id: { in: ids } } })).map(mapProducto);
+    },
+
+    async productoActivoConNombre(nombre, exceptoId) {
+      const p = await prisma.producto.findFirst({
+        where: { activo: true, nombre: { equals: nombre, mode: 'insensitive' }, ...(exceptoId && { NOT: { id: exceptoId } }) },
+      });
+      return mapProducto(p);
+    },
+
+    async crearProducto(datos) {
+      return mapProducto(await prisma.producto.create({ data: datos }));
+    },
+
+    async actualizarProducto(id, datos) {
+      return mapProducto(await prisma.producto.update({ where: { id }, data: datos }));
     },
 
     async obtenerPago(id) {

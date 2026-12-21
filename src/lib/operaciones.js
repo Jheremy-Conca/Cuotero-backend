@@ -26,6 +26,32 @@ export function ordenarPorFecha(arr) {
 
 // ---------- Pedidos ----------
 
+// Resumen de las líneas para `articulo` (lo que muestran la cobranza y los listados)
+export function resumenDetalles(detalles) {
+  const txt = detalles.map((d) => (d.cantidad > 1 ? `${d.cantidad} × ${d.descripcion}` : d.descripcion)).join(' + ');
+  return txt.length > 200 ? `${txt.slice(0, 199)}…` : txt;
+}
+
+/**
+ * Líneas validadas por Zod -> líneas a guardar + `articulo`.
+ * @param {object[]} detalles   [{ productoId?, descripcion?, cantidad, precioUnitario }]
+ * @param {object[]} productos  productos del catálogo con esos ids
+ * @param {Set<number>} [yaUsados] productos que el pedido ya tenía (se aceptan aunque estén archivados)
+ */
+export function prepararDetalles(detalles, productos, yaUsados = new Set()) {
+  const porId = new Map(productos.map((p) => [p.id, p]));
+  const lineas = detalles.map((d) => {
+    if (!d.productoId) {
+      return { productoId: null, descripcion: d.descripcion, cantidad: d.cantidad, precioUnitario: d.precioUnitario, cantidadRecogida: 0 };
+    }
+    const p = porId.get(d.productoId);
+    if (!p) throw invalido('Uno de los productos ya no existe');
+    if (!p.activo && !yaUsados.has(p.id)) throw invalido(`El producto “${p.nombre}” está archivado`);
+    return { productoId: p.id, descripcion: p.nombre, cantidad: d.cantidad, precioUnitario: d.precioUnitario, cantidadRecogida: 0 };
+  });
+  return { detalles: lineas, articulo: resumenDetalles(lineas) };
+}
+
 // datos validados por Zod (crearVentaSchema). Devuelve los campos a guardar.
 export function prepararVenta(datos) {
   const patron = patronValido(datos);
@@ -42,6 +68,7 @@ export function prepararVenta(datos) {
   return {
     clienteId: datos.clienteId,
     articulo: datos.articulo,
+    ...(datos.detalles && { detalles: datos.detalles }),
     precioTotal: datos.precioTotal,
     precioContado: datos.precioContado ?? null,
     inicial,
@@ -59,6 +86,9 @@ export function prepararVenta(datos) {
 
 // venta: plana con pagos. cambios: validados por Zod (actualizarVentaSchema).
 export function prepararCambiosVenta(venta, cambios) {
+  if ('articulo' in cambios && !cambios.detalles && venta.detalles?.length) {
+    throw invalido('Este pedido tiene productos: el artículo se arma con ellos');
+  }
   const fusion = { ...venta, ...cambios };
   const out = { ...cambios };
 

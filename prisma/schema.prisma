@@ -53,7 +53,8 @@ model Cliente {
   @@index([nombre])
 }
 
-// Una venta = un pedido = un artículo.
+// Una venta = un pedido. Puede tener varias líneas de productos (VentaDetalle);
+// los pedidos antiguos solo tienen `articulo` en texto libre.
 model Venta {
   id             Int         @id @default(autoincrement())
   clienteId      Int
@@ -80,9 +81,42 @@ model Venta {
 
   pagos          Pago[]
   seguimientos   Seguimiento[]
+  detalles       VentaDetalle[]
 
   @@index([clienteId])
   @@index([estado])
+}
+
+// Catálogo de productos. Se archiva (activo = false) en vez de borrarse.
+model Producto {
+  id            Int            @id @default(autoincrement())
+  nombre        String
+  categoria     String?
+  precioCuotas  Decimal?       @db.Decimal(10, 2) // precio sugerido al vender a cuotas
+  precioContado Decimal?       @db.Decimal(10, 2) // informativo
+  stockMinimo   Int            @default(0)
+  controlaStock Boolean        @default(true) // false = se hace a pedido
+  activo        Boolean        @default(true)
+  creadoEn      DateTime       @default(now())
+  detalles      VentaDetalle[]
+
+  @@index([nombre])
+}
+
+// Línea de un pedido: un producto del catálogo o un texto libre (productoId vacío).
+model VentaDetalle {
+  id               Int       @id @default(autoincrement())
+  ventaId          Int
+  venta            Venta     @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  productoId       Int?
+  producto         Producto? @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  descripcion      String // nombre al momento de la venta (no cambia si el producto se renombra)
+  cantidad         Int
+  precioUnitario   Decimal   @db.Decimal(10, 2)
+  cantidadRecogida Int       @default(0)
+
+  @@index([ventaId])
+  @@index([productoId])
 }
 
 model Pago {

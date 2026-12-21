@@ -6,6 +6,8 @@ ALTER TABLE "Cliente"     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Venta"       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Pago"        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Seguimiento" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Producto"     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "VentaDetalle" ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON "Cliente", "Venta", "Pago", "Seguimiento" FROM anon, authenticated;
+REVOKE ALL ON "Cliente", "Venta", "Pago", "Seguimiento", "Producto", "VentaDetalle" FROM anon, authenticated;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
