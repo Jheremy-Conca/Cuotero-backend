@@ -39,8 +39,14 @@ test('el respaldo trae clientes, pedidos con saldo, pagos, agregados, seguimient
   assert.equal(r.status, 200);
   const b = r.body;
   assert.equal(b.fecha, '2026-12-18');
-  assert.deepEqual(b.resumen, { clientes: 2, pedidos: 1, pedidosActivos: 1, deudaTotal: 640, totalCobrado: 50, atrasados: 0 });
-  assert.deepEqual(b.clientes.map((c) => [c.nombre, c.pedidosActivos, c.deuda]), [['Ana Inventada', 1, 640], ['Beto Inventado', 0, 0]]);
+  assert.deepEqual(b.resumen, { clientes: 2, pedidos: 1, pedidosActivos: 1, totalVendido: 690, totalPagado: 50, deudaTotal: 640, totalCobrado: 50, atrasados: 0 });
+  assert.deepEqual(b.clientes.map((c) => [c.nombre, c.pedidosActivos, c.totalComprado, c.pagado, c.deuda]), [['Ana Inventada', 1, 690, 50, 640], ['Beto Inventado', 0, 0, 0, 0]]);
+  const [cAna, cBeto] = b.clientes;
+  assert.deepEqual(
+    [cAna.articulos, cAna.cuota, cAna.ultimoPago, cAna.montoUltimoPago, cAna.proximoCobro, cAna.diasAtraso],
+    ['Mesa demo + 2 × Cubrecama demo', 50, '2026-12-11', 50, '2026-12-18', 0],
+  );
+  assert.deepEqual([cBeto.articulos, cBeto.ultimoPago, cBeto.proximoCobro, cBeto.diasAtraso], [null, null, null, 0]);
 
   const [p] = b.pedidos;
   assert.equal(p.cliente, 'Ana Inventada');
@@ -59,6 +65,34 @@ test('el respaldo trae clientes, pedidos con saldo, pagos, agregados, seguimient
 test('el respaldo con la base vacía no falla', async () => {
   const r = await api('GET', '/respaldo');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.resumen, { clientes: 0, pedidos: 0, pedidosActivos: 0, deudaTotal: 0, totalCobrado: 0, atrasados: 0 });
+  assert.deepEqual(r.body.resumen, { clientes: 0, pedidos: 0, pedidosActivos: 0, totalVendido: 0, totalPagado: 0, deudaTotal: 0, totalCobrado: 0, atrasados: 0 });
   assert.deepEqual(r.body.pedidos, []);
+});
+
+test('control por cliente: una tarjeta migrada cuenta lo que ya pagó antes; un pedido recogido no suma', async () => {
+  const cli = (await api('POST', '/clientes', { nombre: 'Carla Inventada' })).body;
+  const migrada = (
+    await api('POST', '/ventas', {
+      clienteId: cli.id, articulo: 'Ropero demo', precioTotal: 1000, saldoInicial: 400, cuotaPactada: 100,
+      frecuencia: 'QUINCENAL', diasMes: [1, 16], fechaVenta: '2025-06-01', primerCobro: '2026-12-01',
+    })
+  ).body;
+  await api('POST', `/ventas/${migrada.id}/pagos`, { monto: 100, fecha: '2026-12-02' });
+  const devuelta = (
+    await api('POST', '/ventas', {
+      clienteId: cli.id, articulo: 'Silla demo', precioTotal: 300, cuotaPactada: 30,
+      frecuencia: 'SEMANAL', diaSemana: 1, fechaVenta: '2026-11-02',
+    })
+  ).body;
+  await api('PATCH', `/ventas/${devuelta.id}`, { estado: 'RECOGIDA' });
+
+  const b = (await api('GET', '/respaldo')).body;
+  const [c] = b.clientes;
+  assert.deepEqual(
+    [c.pedidos, c.pedidosActivos, c.totalComprado, c.pagado, c.deuda, c.cuota, c.ultimoPago, c.montoUltimoPago, c.proximoCobro, c.diasAtraso],
+    [1, 1, 1000, 700, 300, 100, '2026-12-02', 100, '2026-12-16', 2],
+  );
+  assert.equal(b.resumen.totalVendido, 1000);
+  assert.equal(b.resumen.totalPagado, 700);
+  assert.equal(b.resumen.totalCobrado, 100);
 });
