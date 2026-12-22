@@ -57,6 +57,11 @@ export function repoPrisma(prisma) {
       return c ? { ...mapCliente(c), ventas: c.ventas.map(mapVenta) } : null;
     },
 
+    // Todos, sin límite ni ventas (para el respaldo)
+    async todosLosClientes() {
+      return (await prisma.cliente.findMany({ orderBy: { nombre: 'asc' } })).map(mapCliente);
+    },
+
     async clienteExiste(id) {
       return (await prisma.cliente.count({ where: { id } })) > 0;
     },
