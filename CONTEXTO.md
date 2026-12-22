@@ -36,6 +36,8 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
   Un pedido `PAGADA` vuelve a `ACTIVA` y su calendario arranca desde la fecha del agregado; `RECOGIDA` no acepta agregados (409).
   La API devuelve `articulo` = artículo + agregados (para mostrar) y `articuloBase` (lo guardado, lo que se edita).
   Quitar un agregado no puede dejar el saldo negativo.
+- Respaldo (`GET /respaldo`, `src/lib/respaldo.js`): todo el negocio en filas planas (resumen, clientes con deuda, pedidos con
+  pagado/saldo/próximo cobro, pagos, agregados, seguimientos, productos). El frontend lo convierte en Excel; no se cachea.
 - Errores JSON `{ error, detalles? }` en español; nunca devolver errores internos (ver `onError`).
 - Todo bajo `/api` con `Authorization: Bearer <token Supabase>`; solo pasa `OWNER_EMAIL`. CORS solo `WEB_ORIGIN`.
 - Fotos: bucket privado; en la BD se guarda la **ruta** (`tarjetas/<uuid>.jpg`), la API devuelve `fotoUrl` firmada.
