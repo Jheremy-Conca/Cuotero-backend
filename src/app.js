@@ -7,6 +7,7 @@ import { hoyLima } from './lib/fechas.js';
 import { armarCobranza, calcularSaldo } from './lib/cobranza.js';
 import * as op from './lib/operaciones.js';
 import * as v from './lib/validacion.js';
+import { armarRespaldo } from './lib/respaldo.js';
 
 function validar(schema, datos) {
   const r = schema.safeParse(datos);
@@ -313,6 +314,15 @@ export function crearApp(deps) {
     if (!(await repo.obtenerSeguimiento(id))) throw noEncontrado('Seguimiento');
     await repo.eliminarSeguimiento(id);
     return c.json({ ok: true });
+  });
+
+  // ---------- Respaldo (Excel) ----------
+  api.get('/respaldo', async (c) => {
+    const repo = c.get('repo');
+    const clientes = await repo.todosLosClientes();
+    const ventas = await repo.listarVentas();
+    const productos = await repo.listarProductos();
+    return c.json(armarRespaldo({ clientes, ventas, productos }, hoy()));
   });
 
   // ---------- Fotos de tarjetas ----------

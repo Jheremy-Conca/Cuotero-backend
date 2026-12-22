@@ -72,6 +72,10 @@ export function repoMemoria() {
       return clonar(c);
     },
 
+    async todosLosClientes() {
+      return db.clientes.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(clonar);
+    },
+
     async listarVentas({ estado, clienteId } = {}) {
       return db.ventas
         .filter((v) => (!estado || v.estado === estado) && (!clienteId || v.clienteId === clienteId))
