@@ -37,7 +37,9 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
   La API devuelve `articulo` = artículo + agregados (para mostrar) y `articuloBase` (lo guardado, lo que se edita).
   Quitar un agregado no puede dejar el saldo negativo.
 - Respaldo (`GET /respaldo`, `src/lib/respaldo.js`): todo el negocio en filas planas (resumen, clientes con deuda, pedidos con
-  pagado/saldo/próximo cobro, pagos, agregados, seguimientos, productos). El frontend lo convierte en Excel; no se cachea.
+  pagado/saldo/próximo cobro, pagos, agregados, seguimientos, productos).
+  Por cliente: `totalComprado` (precio + agregados, sin pedidos `RECOGIDA`), `pagado` = comprado − deuda (incluye inicial y
+  pagos anteriores a la migración), `deuda`, `cuota`, último pago, próximo cobro y días de atraso. El frontend lo convierte en Excel; no se cachea.
 - Errores JSON `{ error, detalles? }` en español; nunca devolver errores internos (ver `onError`).
 - Todo bajo `/api` con `Authorization: Bearer <token Supabase>`; solo pasa `OWNER_EMAIL`. CORS solo `WEB_ORIGIN`.
 - Fotos: bucket privado; en la BD se guarda la **ruta** (`tarjetas/<uuid>.jpg`), la API devuelve `fotoUrl` firmada.

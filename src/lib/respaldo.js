@@ -59,11 +59,21 @@ export function armarRespaldo({ clientes, ventas, productos }, hoy) {
   seguimientos.sort(porFecha);
 
   const activos = pedidos.filter((p) => p.estado === 'ACTIVA');
+  // RECOGIDA = se devolvió la mercadería: no cuenta como compra ni como deuda.
+  const vigentes = pedidos.filter((p) => p.estado !== 'RECOGIDA');
+  const comprado = (p) => r2(p.precioTotal + p.agregado);
   const filasClientes = clientes
     .slice()
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
     .map((c) => {
       const suyos = activos.filter((p) => p.clienteId === c.id);
+      const todos = vigentes.filter((p) => p.clienteId === c.id);
+      const ids = new Set(pedidos.filter((p) => p.clienteId === c.id).map((p) => p.id));
+      const susPagos = pagos.filter((x) => ids.has(x.pedidoId)); // ya ordenados por fecha
+      const ultimo = susPagos.at(-1) ?? null;
+      const proximos = suyos.map((p) => p.proximoCobro).filter(Boolean).sort();
+      const deuda = suma(suyos, (p) => p.saldo);
+      const totalComprado = suma(todos, comprado);
       return {
         id: c.id,
         nombre: c.nombre,
@@ -71,8 +81,17 @@ export function armarRespaldo({ clientes, ventas, productos }, hoy) {
         direccion: c.direccion ?? null,
         zona: c.zona ?? null,
         notas: c.notas ?? null,
+        pedidos: todos.length,
         pedidosActivos: suyos.length,
-        deuda: suma(suyos, (p) => p.saldo),
+        articulos: suyos.map((p) => p.articuloCompleto).join(' / ') || null,
+        totalComprado,
+        pagado: r2(totalComprado - deuda), // inicial + pagos (también los anteriores al sistema)
+        deuda,
+        cuota: suma(suyos, (p) => p.cuotaPactada ?? 0),
+        ultimoPago: ultimo?.fecha ?? null,
+        montoUltimoPago: ultimo?.monto ?? null,
+        proximoCobro: proximos[0] ?? null,
+        diasAtraso: Math.max(0, ...suyos.map((p) => p.diasAtraso ?? 0)),
       };
     });
 
@@ -82,6 +101,8 @@ export function armarRespaldo({ clientes, ventas, productos }, hoy) {
       clientes: clientes.length,
       pedidos: pedidos.length,
       pedidosActivos: activos.length,
+      totalVendido: suma(vigentes, comprado),
+      totalPagado: suma(vigentes, (p) => comprado(p) - (p.estado === 'ACTIVA' ? p.saldo : 0)),
       deudaTotal: suma(activos, (p) => p.saldo),
       totalCobrado: suma(pagos, (p) => p.monto),
       atrasados: activos.filter((p) => p.diasAtraso > 0).length,
