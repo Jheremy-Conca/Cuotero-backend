@@ -13,3 +13,5 @@ src/generated/
 *.png
 *.webp
 .DS_Store
+# Imágenes del README (solo capturas con datos inventados)
+!docs/img/*.png
