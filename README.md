@@ -193,6 +193,7 @@ Todo bajo `/api` con `Authorization: Bearer <token de Supabase>`. `GET /health` 
 | GET | `/copias` | Copias de seguridad guardadas (más nueva primero) |
 | POST | `/copias` | Hace una copia ahora y devuelve su URL de descarga |
 | GET | `/copias/:nombre` | URL temporal para descargar una copia |
+| GET | `/copias/:nombre/respaldo` | Esa copia en el formato de `/respaldo` (Excel de cómo estaban las cuentas ese día) |
 | POST | `/fotos/url-subida` | Subida firmada de la foto (`ruta`, `bucket`, `objeto`, `token`) |
 
 Ejemplo:
@@ -314,7 +315,7 @@ primero el backend. Comprobar que `https://cuotero-api.<cuenta>.workers.dev/heal
 
 Todos los días a las 3:00 a. m. (hora de Lima) el Worker guarda una copia completa de la base en el bucket privado
 `copias` de Supabase Storage (`cuotero-AAAA-MM-DD-HHMM.json`). Se guardan las de los últimos 35 días, y siempre al menos
-7. Desde la web (*Clientes* → *Copia de seguridad*) se ve la última, se descargan las anteriores o se hace una al momento.
+7. Desde la web (*Clientes* → *Copia de seguridad*) se ve la última, se descarga cada una como Excel (las cuentas como estaban ese día) o como archivo para restaurar, o se hace una al momento.
 Las fotos de las tarjetas no van en la copia.
 
 Para restaurar, descargar la copia y, en la carpeta `Cuotero-backend` (usa `DIRECT_URL` de `.env`):
