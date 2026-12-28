@@ -1,7 +1,8 @@
 // Reglas para crear y corregir pedidos, pagos y seguimientos (R1, R3, R4, R5, R8).
 // Pura: recibe objetos planos (fechas "YYYY-MM-DD", montos number) y devuelve
 // lo que hay que guardar, o lanza ErrorApi. No toca la base de datos.
-import { calcularSaldo, calendarioPendiente, clasificarVenta, lineaDeTiempo, montoAgregado, promesaVigente } from './cobranza.js';
+import { calcularSaldo, calendarioPendiente, clasificarVenta, lineaDeTiempo, montoAgregado, primerSaldoNegativo, promesaVigente } from './cobranza.js';
+import { fechaCortaTexto } from './fechas.js';
 import { normalizarPatron, parseFecha } from './fechas.js';
 import { invalido, conflicto } from './errores.js';
 
@@ -21,6 +22,16 @@ export function ordenarPorFecha(arr) {
 }
 
 // ---------- Pedidos ----------
+
+export const totalDetalles = (detalles) => redondear(detalles.reduce((acc, d) => acc + d.cantidad * d.precioUnitario, 0));
+const igual = (a, b) => Math.abs(a - b) < 0.005;
+
+// Un pago (o un cambio) no puede dejar el saldo negativo en ningún momento de la tarjeta.
+function exigirSaldoNoNegativo(venta, pagos, mensaje) {
+  const neg = primerSaldoNegativo(venta, pagos);
+  if (neg) throw invalido(mensaje(neg), neg);
+}
+const msgPagoAntes = (m) => `Con esa fecha el saldo de la tarjeta quedaría negativo el ${fechaCortaTexto(m.fecha)}. Revisa la fecha o el monto.`;
 
 // Resumen de las líneas para `articulo` (lo que muestran la cobranza y los listados)
 export function resumenDetalles(detalles) {
@@ -51,6 +62,9 @@ export function prepararDetalles(detalles, productos, yaUsados = new Set()) {
 // datos validados por Zod (crearVentaSchema). Devuelve los campos a guardar.
 export function prepararVenta(datos) {
   const patron = patronValido(datos);
+  if (datos.detalles && !igual(datos.precioTotal, totalDetalles(datos.detalles))) {
+    throw invalido(`El precio total debe ser la suma de los productos (S/ ${totalDetalles(datos.detalles).toFixed(2)})`);
+  }
   const inicial = datos.inicial ?? 0;
   if (inicial > datos.precioTotal) throw invalido('La inicial no puede ser mayor al precio total');
   if (datos.saldoInicial != null && datos.saldoInicial > datos.precioTotal) {
@@ -85,8 +99,18 @@ export function prepararCambiosVenta(venta, cambios) {
   if ('articulo' in cambios && !cambios.detalles && venta.detalles?.length) {
     throw invalido('Este pedido tiene productos: el artículo se arma con ellos');
   }
-  const fusion = { ...venta, ...cambios };
   const out = { ...cambios };
+  // Con productos, el precio total es su suma: si cambian las líneas, el total las sigue.
+  const conLineas = cambios.detalles ?? (venta.detalles?.length ? venta.detalles : null);
+  if (conLineas) {
+    const suma = totalDetalles(conLineas);
+    const tocaTotal = 'precioTotal' in cambios && !igual(cambios.precioTotal, venta.precioTotal);
+    if (cambios.detalles && !('precioTotal' in cambios)) out.precioTotal = suma;
+    else if ((cambios.detalles || tocaTotal) && !igual(cambios.precioTotal, suma)) {
+      throw invalido(`El precio total debe ser la suma de los productos (S/ ${suma.toFixed(2)})`);
+    }
+  }
+  const fusion = { ...venta, ...out };
 
   if ('frecuencia' in cambios || 'diaSemana' in cambios || 'diasMes' in cambios) {
     // Al cambiar de frecuencia, se ignoran los días del patrón anterior
@@ -107,6 +131,7 @@ export function prepararCambiosVenta(venta, cambios) {
 
   const saldo = calcularSaldo(fusion, venta.pagos);
   if (saldo < 0) throw invalido('Con esos montos el saldo quedaría negativo', { saldo });
+  exigirSaldoNoNegativo(fusion, venta.pagos, (m) => `Con esos montos el saldo quedaría negativo el ${fechaCortaTexto(m.fecha)}`);
 
   if ('estado' in cambios) {
     if (cambios.estado === 'PAGADA' && saldo > 0) {
@@ -159,6 +184,7 @@ export function estadoTrasBorrarAgregado(venta, agregadoId) {
   const otros = (venta.agregados ?? []).filter((a) => a.id !== agregadoId);
   const saldo = calcularSaldo({ ...venta, agregados: otros }, venta.pagos);
   if (saldo < 0) throw invalido('No se puede quitar: los pagos ya superan el saldo sin este producto', { saldo });
+  exigirSaldoNoNegativo({ ...venta, agregados: otros }, venta.pagos, () => 'No se puede quitar: hay pagos que se hicieron a cuenta de este producto');
   return estadoSegunSaldo(venta.estado, saldo);
 }
 
@@ -171,6 +197,7 @@ export function prepararPago(venta, datos, hoy) {
 
   const saldo = calcularSaldo(venta, venta.pagos);
   if (datos.monto > saldo) throw invalido(`El monto supera el saldo (S/ ${saldo.toFixed(2)})`, { saldo });
+  exigirSaldoNoNegativo(venta, [...venta.pagos, { id: Infinity, fecha: datos.fecha, monto: datos.monto }], msgPagoAntes);
 
   // Cobro del calendario que este pago atiende (mirando solo los pagos hasta esa fecha)
   const pagosPrevios = venta.pagos.filter((p) => p.fecha <= datos.fecha);
@@ -206,6 +233,7 @@ export function prepararCambiosPago(venta, pago, cambios, hoy) {
   if (nuevo.monto > saldoSinEste) {
     throw invalido(`El monto supera el saldo (S/ ${saldoSinEste.toFixed(2)})`, { saldo: saldoSinEste });
   }
+  exigirSaldoNoNegativo(venta, [...otros, nuevo], msgPagoAntes);
   const out = { ...cambios, menorACuota: esMenorACuota(nuevo.monto, venta.cuotaPactada, saldoSinEste) };
   if ('fecha' in cambios && cambios.fecha !== pago.fecha) {
     out.cobroAtendido = calendarioPendiente(venta, otros.filter((p) => p.fecha <= nuevo.fecha));

@@ -154,3 +154,24 @@ test('quitar un agregado devuelve el saldo; no se puede si los pagos ya lo cubr�
   assert.equal(si.body.articulo, 'Mesa demo');
   assert.equal((await api('DELETE', `/agregados/${a.id}`)).status, 404);
 });
+
+test('un pago con fecha anterior a un agregado no puede dejar el saldo negativo ese día', async () => {
+  const { body: cli } = await api('POST', '/clientes', { nombre: 'Cliente Demo Saldo' });
+  const { body: v } = await api('POST', '/ventas', {
+    clienteId: cli.id, articulo: 'Mesa demo', precioTotal: 300, cuotaPactada: 50, frecuencia: 'SEMANAL', diaSemana: 1, fechaVenta: '2026-12-01',
+  });
+  await api('POST', `/ventas/${v.id}/agregados`, { descripcion: 'Silla demo', cantidad: 1, precioUnitario: 500, fecha: '2026-12-10' });
+
+  // el 05/12 solo debía 300
+  const antes = await api('POST', `/ventas/${v.id}/pagos`, { monto: 400, fecha: '2026-12-05' });
+  assert.equal(antes.status, 400);
+  assert.match(antes.body.error, /05\/12\/2026/);
+  // el mismo pago después del agregado sí entra
+  const despues = await api('POST', `/ventas/${v.id}/pagos`, { monto: 400, fecha: '2026-12-10' });
+  assert.equal(despues.status, 201);
+  // corregirlo a una fecha anterior al agregado: no
+  assert.equal((await api('PATCH', `/pagos/${despues.body.pago.id}`, { fecha: '2026-12-05' })).status, 400);
+  // quitar el agregado: no (el pago se hizo a cuenta de él)
+  const ficha = await api('GET', `/ventas/${v.id}`);
+  assert.equal((await api('DELETE', `/agregados/${ficha.body.agregados[0].id}`)).status, 400);
+});

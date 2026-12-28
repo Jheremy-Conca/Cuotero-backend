@@ -81,3 +81,10 @@ export function normalizarPatron({ frecuencia, diaSemana, diasMes }) {
   }
   throw new Error(`Frecuencia inválida: ${frecuencia}`);
 }
+
+// "2026-12-20" -> "20/12/2026" (para mensajes al usuario)
+export function fechaCortaTexto(s) {
+  if (!s) return '';
+  const [a, m, d] = s.split('-');
+  return `${d}/${m}/${a}`;
+}
