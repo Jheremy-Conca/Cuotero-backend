@@ -12,13 +12,14 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
 - `npm test` — pruebas (lógica pura + rutas con repositorio en memoria; no necesita BD).
 - `npm run dev` — `wrangler dev` en :8787 (usa `.dev.vars` y `localConnectionString` de Hyperdrive).
 - `npm run db:push` → `npm run db:rls` → `npm run db:seed` — esquema, RLS y datos de ejemplo (lee `DIRECT_URL` de `.env`).
+- `npm run db:restaurar -- archivo.json [--reemplazar]` — restaura una copia de seguridad en la base de `DIRECT_URL` (en una transacción).
 - `npm run deploy` — despliegue a Workers.
 
 ## Estructura
 - `src/lib/` — lógica pura SIN Hono ni Prisma: `fechas.js`, `cobranza.js` (Apéndice D, no cambiar sin pruebas), `operaciones.js` (reglas de pagos/seguimientos/pedidos), `mapeo.js`, `validacion.js`, `errores.js`.
 - `src/app.js` — rutas Hono. Recibe por inyección `repo`, `verificarToken`, `storage`, `hoy` → se prueba sin infraestructura.
 - `src/repos/prisma.js` (producción) y `src/repos/memoria.js` (pruebas) tienen la MISMA interfaz; si cambias una, cambia la otra.
-- `src/index.js` — entrada del Worker. `src/auth.js` (Supabase Auth + OWNER_EMAIL), `src/storage.js` (URLs firmadas).
+- `src/index.js` — entrada del Worker (`fetch` + `scheduled`: copia de seguridad diaria, cron en `wrangler.jsonc`). `src/auth.js` (Supabase Auth + OWNER_EMAIL), `src/storage.js` (URLs firmadas; `copias` = bucket privado de copias, se crea solo si falta).
 - `prisma/` — `schema.prisma`, `rls.sql`, `seed.js`. `supabase/storage.sql` — bucket privado.
 
 ## Reglas (de la especificación)
@@ -46,6 +47,10 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
   pagado/saldo/próximo cobro, pagos, agregados, seguimientos, productos).
   Por cliente: `totalComprado` (precio + agregados, sin pedidos `RECOGIDA`), `pagado` = comprado − deuda (incluye inicial y
   pagos anteriores a la migración), `deuda`, `cuota`, último pago, próximo cobro y días de atraso. El frontend lo convierte en Excel; no se cachea.
+- Copias de seguridad (`src/lib/copia.js`): TODAS las filas de TODAS las tablas tal cual (JSON `{app, version, creada, conteo, tablas}`),
+  para restaurar con `scripts/restaurar.js`. Cron diario 08:00 UTC (3:00 Lima) + `POST /copias` a mano. Nombre `cuotero-AAAA-MM-DD-HHMM.json`
+  (hora de Lima). Se borran las de más de 35 días, dejando siempre al menos 7. Si agregas una tabla o columna, súmala a `TABLAS`
+  y a `volcado()` en ambos repos; si cambias el formato, sube `VERSION_COPIA`. Las fotos NO van en la copia.
 - Mala señal: `POST` de pagos y seguimientos aceptan `clave` (código único que genera la app, columna `@unique`). Si la misma
   clave llega otra vez, se responde 200 con lo ya guardado (`repetido: true`), aunque el pedido ya esté `PAGADA`. La clave no se devuelve.
 - Todo lo que cambia un pedido (pagos, agregados, PATCH venta) corre en `repo.enVenta(id, fn)`: transacción con

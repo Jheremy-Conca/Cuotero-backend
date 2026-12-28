@@ -47,6 +47,16 @@ export function repoPrisma(prisma, enTx = false) {
       );
     },
 
+    // Todas las filas tal cual (copia de seguridad). Una tabla tras otra: el pool es de 1 conexión.
+    async volcado() {
+      const modelos = { Cliente: 'cliente', Producto: 'producto', Venta: 'venta', VentaDetalle: 'ventaDetalle', Pago: 'pago', Seguimiento: 'seguimiento', Agregado: 'agregado' };
+      const out = {};
+      for (const [tabla, modelo] of Object.entries(modelos)) {
+        out[tabla] = JSON.parse(JSON.stringify(await prisma[modelo].findMany({ orderBy: { id: 'asc' } })));
+      }
+      return out;
+    },
+
     async pagoPorClave(clave) {
       const p = await prisma.pago.findUnique({ where: { clave } });
       return p ? mapPago(p) : null;
