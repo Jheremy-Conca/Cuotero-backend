@@ -137,7 +137,7 @@ test('pedido: sin artículo ni líneas 400; producto archivado 400; texto libre 
 
 test('editar líneas: reemplaza todas, acepta un producto ya usado aunque se archive y no deja editar el artículo suelto', async () => {
   const { ropero, colchon, cli } = await base();
-  const { body: v } = await api('POST', '/ventas', pedido(cli.id, { detalles: [{ productoId: ropero.id, cantidad: 1, precioUnitario: 650 }] }));
+  const { body: v } = await api('POST', '/ventas', pedido(cli.id, { precioTotal: 650, detalles: [{ productoId: ropero.id, cantidad: 1, precioUnitario: 650 }] }));
   await api('PUT', `/productos/${ropero.id}`, { activo: false });
 
   const r = await api('PATCH', `/ventas/${v.id}`, {
@@ -150,6 +150,32 @@ test('editar líneas: reemplaza todas, acepta un producto ya usado aunque se arc
   assert.equal(r.body.articulo, 'Ropero demo + 2 × Colchón demo 2 plazas');
   assert.equal(r.body.detalles.length, 2);
   assert.equal(repo._db.detalles.length, 2); // no quedan líneas viejas
+  assert.equal(r.body.precioTotal, 1100); // el total sigue a la suma de las líneas
+  assert.equal(r.body.cobro.saldo, 1100);
 
   assert.equal((await api('PATCH', `/ventas/${v.id}`, { articulo: 'Otro texto' })).status, 400);
+});
+
+test('con productos, el precio total es la suma de las líneas (crear y editar)', async () => {
+  const { ropero, colchon, cli } = await base();
+  const lineas = [
+    { productoId: ropero.id, cantidad: 1, precioUnitario: 650 },
+    { productoId: colchon.id, cantidad: 1, precioUnitario: 450 },
+  ];
+  const distinto = await api('POST', '/ventas', pedido(cli.id, { precioTotal: 1000, detalles: lineas }));
+  assert.equal(distinto.status, 400);
+  assert.match(distinto.body.error, /suma de los productos \(S\/ 1100\.00\)/);
+
+  const { body: v } = await api('POST', '/ventas', pedido(cli.id, { detalles: lineas }));
+  // cambiar solo el total: no
+  assert.equal((await api('PATCH', `/ventas/${v.id}`, { precioTotal: 900 })).status, 400);
+  // mandar el mismo total junto con otros cambios: sí (la pantalla de editar siempre lo manda)
+  assert.equal((await api('PATCH', `/ventas/${v.id}`, { precioTotal: 1100, cuotaPactada: 60 })).status, 200);
+  // líneas nuevas con un total que no cuadra: no
+  const mal = await api('PATCH', `/ventas/${v.id}`, { detalles: [...lineas, { descripcion: 'Silla', cantidad: 1, precioUnitario: 80 }], precioTotal: 1100 });
+  assert.equal(mal.status, 400);
+  // líneas nuevas con su suma: sí, y sube el saldo
+  const bien = await api('PATCH', `/ventas/${v.id}`, { detalles: [...lineas, { descripcion: 'Silla', cantidad: 1, precioUnitario: 80 }], precioTotal: 1180 });
+  assert.equal(bien.status, 200);
+  assert.equal(bien.body.cobro.saldo, 1180);
 });

@@ -25,11 +25,17 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
 - Fechas como texto `YYYY-MM-DD` de punta a punta; "hoy" siempre `hoyLima()`, nunca la hora del servidor.
 - El saldo **nunca se guarda**: `(saldoInicial ó precioTotal − inicial) + Σagregados − Σpagos`.
 - Pago de monto libre: > 0 y ≤ saldo; `menorACuota` es solo informativo; saldo 0 ⇒ `PAGADA`; borrar/corregir pago recalcula `PAGADA`/`ACTIVA` (`RECOGIDA` es manual y no cambia sola).
+  Además el saldo no puede quedar negativo en **ningún momento** de la línea de tiempo (`primerSaldoNegativo`): no se acepta
+  un pago con fecha anterior a un agregado si ese día no debía tanto, ni quitar un agregado a cuenta del cual ya se pagó.
+- `inicial` = lo que dejó al llevarse (se resta al arrancar); `precioContado` es **solo referencia** (no entra en ningún cálculo).
+  No hay ventas al contado: si la inicial cubre todo, 400 "no tiene saldo por cobrar".
 - Al registrar un pago se guarda `cobroAtendido` (calendario pendiente con los pagos hasta esa fecha).
 - Promesa vigente = último seguimiento si es `PROMETIO_PAGO` y no hay pago con fecha ≥ la del seguimiento.
 - `/cobranza/hoy` devuelve `atrasados`, `tocaHoy`, `promesasHoy` y `proximasPromesas` (promesa vigente con fecha futura). Cada pedido trae `aviso` (`estadoAviso`: último seguimiento sin pago posterior: `NO_RESPONDIO`, `SIN_FECHA`, `PROMESA`, `PROMESA_INCUMPLIDA` o null).
 - Catálogo (`/productos`): se archiva (`activo: false`), nunca se borra; nombre único entre los activos (409).
 - Pedido con líneas: `POST/PATCH /ventas` con `detalles: [{ productoId?, descripcion?, cantidad, precioUnitario }]`. El `articulo` se arma solo (`resumenDetalles`); `PATCH` con `detalles` reemplaza todas las líneas. Pedidos sin líneas siguen con `articulo` de texto. Los pagos y la cobranza son del pedido completo, no de cada línea.
+  Con líneas, `precioTotal` = **suma de las líneas** (400 si no coincide). En `PATCH` con `detalles` sin `precioTotal`, el total
+  pasa a ser la nueva suma; mandar el mismo total de antes junto con otros cambios se acepta (pedidos antiguos que no cuadraban).
 - Stock (fase 1 = solo catálogo y líneas): aún no hay movimientos ni stock calculado. Diseño completo: ver documento "Cuotero: diseño del control de stock".
 - Agregados (`POST /ventas/:id/agregados`, `DELETE /agregados/:id`): producto que el cliente suma a un pedido en curso, con su fecha.
   Sube el saldo por `cantidad × precioUnitario`; no cambia `precioTotal` ni los pagos anteriores. Puede traer nueva `cuotaPactada`.

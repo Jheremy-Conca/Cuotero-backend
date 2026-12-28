@@ -33,6 +33,14 @@ export function lineaDeTiempo(venta, pagos) {
   });
 }
 
+// Primer momento en que el saldo queda negativo en la línea de tiempo (pagos y agregados por fecha),
+// o null si nunca pasa. Sirve para no aceptar un pago con fecha en la que el cliente todavía no
+// debía tanto (p. ej. un pago anotado antes de un producto agregado). Devuelve { saldo, fecha }.
+export function primerSaldoNegativo(venta, pagos) {
+  const m = lineaDeTiempo(venta, pagos).find((x) => x.saldoDespues < 0);
+  return m ? { saldo: m.saldoDespues, fecha: m.item.fecha } : null;
+}
+
 function patronDe(venta) {
   return { frecuencia: venta.frecuencia, diaSemana: venta.diaSemana, diasMes: venta.diasMes };
 }
