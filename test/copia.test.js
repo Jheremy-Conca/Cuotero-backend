@@ -15,6 +15,7 @@ function almacenFalso(inicial = []) {
       return [...archivos.keys()].map((n) => infoCopia(n, 2)).filter(Boolean).sort((a, b) => (a.nombre < b.nombre ? 1 : -1));
     },
     async borrar(nombres) { for (const n of nombres) archivos.delete(n); },
+    async leer(nombre) { return archivos.has(nombre) ? JSON.parse(archivos.get(nombre)) : null; },
     async urlDescarga(nombre) { return archivos.has(nombre) ? `https://storage.test/copias/${nombre}?download=1` : null; },
   };
 }
@@ -107,4 +108,30 @@ test('las copias piden sesión del dueño', async () => {
   const { api } = armar();
   assert.equal((await api('GET', '/copias', undefined, null)).status, 401);
   assert.equal((await api('POST', '/copias', undefined, 'malo')).status, 401);
+});
+
+test('GET /copias/:nombre/respaldo da el mismo Excel que había ese día', async () => {
+  const { api } = armar();
+  const { body: cli } = await api('POST', '/clientes', { nombre: 'Ana Prueba', zona: 'El Progreso' });
+  await api('POST', '/clientes', { nombre: 'Beto Prueba' });
+  const { body: prod } = await api('POST', '/productos', { nombre: 'Cubrecama' });
+  const { body: v1 } = await api('POST', '/ventas', { clienteId: cli.id, articulo: 'Ropero', precioTotal: 500, inicial: 50, cuotaPactada: 50, frecuencia: 'SEMANAL', diaSemana: 1, fechaVenta: '2026-11-02' });
+  await api('POST', `/ventas/${v1.id}/pagos`, { fecha: '2026-11-16', monto: 50 });
+  await api('POST', `/ventas/${v1.id}/pagos`, { fecha: '2026-11-09', monto: 30 });
+  await api('POST', `/ventas/${v1.id}/agregados`, { fecha: '2026-11-20', productoId: prod.id, descripcion: 'Cubrecama', cantidad: 2, precioUnitario: 40 });
+  await api('POST', `/ventas/${v1.id}/seguimientos`, { fecha: '2026-12-21', resultado: 'NO_RESPONDIO' });
+
+  const actual = await api('GET', '/respaldo');
+  const { body: copia } = await api('POST', '/copias');
+  const r = await api('GET', `/copias/${copia.nombre}/respaldo`);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.fecha, '2026-12-28');
+  assert.deepEqual(r.body, actual.body);
+  assert.equal(r.body.clientes.find((c) => c.nombre === 'Ana Prueba').deuda, 500 - 50 + 80 - 80);
+
+  // Después de la copia se registra otro pago: el Excel de la copia no cambia
+  await api('POST', `/ventas/${v1.id}/pagos`, { fecha: '2026-12-28', monto: 100 });
+  assert.deepEqual((await api('GET', `/copias/${copia.nombre}/respaldo`)).body, actual.body);
+
+  assert.equal((await api('GET', '/copias/cuotero-2020-01-01-0300.json/respaldo')).status, 404);
 });

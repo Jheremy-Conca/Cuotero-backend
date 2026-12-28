@@ -8,7 +8,7 @@ import { armarCobranza, calcularSaldo } from './lib/cobranza.js';
 import * as op from './lib/operaciones.js';
 import * as v from './lib/validacion.js';
 import { armarRespaldo } from './lib/respaldo.js';
-import { NOMBRE_COPIA, hacerCopia } from './lib/copia.js';
+import { NOMBRE_COPIA, datosDeCopia, hacerCopia } from './lib/copia.js';
 
 function validar(schema, datos) {
   const r = schema.safeParse(datos);
@@ -382,6 +382,21 @@ export function crearApp(deps) {
     const almacen = almacenCopias(c);
     const copia = await hacerCopia(c.get('repo'), almacen, ahora());
     return c.json({ ...copia, url: await almacen.urlDescarga(copia.nombre) }, 201);
+  });
+
+  // La copia de ese día convertida en el respaldo del Excel (mismo formato que GET /respaldo)
+  api.get('/copias/:nombre/respaldo', async (c) => {
+    const nombre = c.req.param('nombre');
+    if (!NOMBRE_COPIA.test(nombre)) throw new ErrorApi(404, 'Copia no encontrada');
+    const copia = await almacenCopias(c).leer(nombre);
+    if (!copia) throw new ErrorApi(404, 'Copia no encontrada');
+    let datos;
+    try {
+      datos = datosDeCopia(copia);
+    } catch {
+      throw new ErrorApi(422, 'Esa copia no se puede leer');
+    }
+    return c.json(armarRespaldo(datos, datos.hoy));
   });
 
   api.get('/copias/:nombre', async (c) => {

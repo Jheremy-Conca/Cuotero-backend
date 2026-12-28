@@ -84,6 +84,16 @@ function copiasSupabase(env, base, headers) {
       return ordenarCopias(lista.map((o) => infoCopia(o.name, o.metadata?.size ?? null)));
     },
 
+    // Contenido de una copia (objeto) o null si no existe
+    async leer(nombre) {
+      const res = await fetch(`${base}/object/${bucket}/${nombre}`, { headers });
+      if (!res.ok) {
+        if (await noExiste(res)) return null;
+        throw new Error(`Storage leer copia ${res.status}`);
+      }
+      return res.json();
+    },
+
     async borrar(nombres) {
       const res = await fetch(`${base}/object/${bucket}`, {
         method: 'DELETE',

@@ -51,6 +51,8 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
   para restaurar con `scripts/restaurar.js`. Cron diario 08:00 UTC (3:00 Lima) + `POST /copias` a mano. Nombre `cuotero-AAAA-MM-DD-HHMM.json`
   (hora de Lima). Se borran las de más de 35 días, dejando siempre al menos 7. Si agregas una tabla o columna, súmala a `TABLAS`
   y a `volcado()` en ambos repos; si cambias el formato, sube `VERSION_COPIA`. Las fotos NO van en la copia.
+  `GET /copias/:nombre/respaldo`: `datosDeCopia` convierte las filas con `mapeo.js` y `armarRespaldo` usa como "hoy" el día de la copia
+  (mismo resultado que `GET /respaldo` ese día; hay prueba que lo compara).
 - Mala señal: `POST` de pagos y seguimientos aceptan `clave` (código único que genera la app, columna `@unique`). Si la misma
   clave llega otra vez, se responde 200 con lo ya guardado (`repetido: true`), aunque el pedido ya esté `PAGADA`. La clave no se devuelve.
 - Todo lo que cambia un pedido (pagos, agregados, PATCH venta) corre en `repo.enVenta(id, fn)`: transacción con

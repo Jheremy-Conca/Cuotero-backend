@@ -1,6 +1,7 @@
 // Copia de seguridad: todas las filas de todas las tablas tal cual están en la base,
 // para poder restaurarlas (scripts/restaurar.js). Sin Hono, Prisma ni Storage.
 import { hoyLima } from './fechas.js';
+import { mapAgregado, mapCliente, mapPago, mapProducto, mapSeguimiento, mapVenta } from './mapeo.js';
 
 // En orden de dependencias: así se restauran sin romper llaves foráneas
 export const TABLAS = ['Cliente', 'Producto', 'Venta', 'VentaDetalle', 'Pago', 'Seguimiento', 'Agregado'];
@@ -82,4 +83,27 @@ export async function hacerCopia(repo, almacen, now = new Date()) {
     console.error('No se pudieron borrar copias viejas', e); // la copia nueva ya quedó guardada
   }
   return { ...infoCopia(nombre, new TextEncoder().encode(texto).length), conteo: copia.conteo };
+}
+
+// Copia -> los mismos objetos que da el repositorio, para armar el Excel de ese día (armarRespaldo).
+// "hoy" es el día en que se hizo la copia: atrasos y próximos cobros quedan como estaban entonces.
+export function datosDeCopia(copia) {
+  const t = revisarCopia(copia).tablas;
+  const porFecha = (a, b) => (a.fecha === b.fecha ? a.id - b.id : a.fecha < b.fecha ? -1 : 1);
+  const de = (filas, ventaId) => filas.filter((f) => f.ventaId === ventaId);
+  const ventas = t.Venta.map((v) =>
+    mapVenta({
+      ...v,
+      pagos: de(t.Pago, v.id).map(mapPago).sort(porFecha),
+      seguimientos: de(t.Seguimiento, v.id).map(mapSeguimiento).sort(porFecha),
+      detalles: de(t.VentaDetalle, v.id).sort((a, b) => a.id - b.id),
+      agregados: de(t.Agregado, v.id).map(mapAgregado).sort(porFecha),
+    }),
+  );
+  return {
+    hoy: hoyLima(new Date(copia.creada)),
+    clientes: t.Cliente.map(mapCliente),
+    ventas,
+    productos: t.Producto.map(mapProducto),
+  };
 }
