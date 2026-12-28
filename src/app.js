@@ -120,8 +120,15 @@ export function crearApp(deps) {
   });
 
   api.post('/clientes', async (c) => {
-    const datos = validar(v.crearClienteSchema, await cuerpo(c));
-    return c.json(await c.get('repo').crearCliente(datos), 201);
+    const { permitirRepetido, ...datos } = validar(v.nuevoClienteSchema, await cuerpo(c));
+    const repo = c.get('repo');
+    const repetido = permitirRepetido ? null : await repo.clientePorNombre(datos.nombre);
+    if (repetido) {
+      throw new ErrorApi(409, `Ya existe un cliente llamado “${repetido.nombre}”`, {
+        repetido: { id: repetido.id, nombre: repetido.nombre, zona: repetido.zona, telefono: repetido.telefono },
+      });
+    }
+    return c.json(await repo.crearCliente(datos), 201);
   });
 
   api.get('/clientes/:id', async (c) => {
@@ -170,14 +177,15 @@ export function crearApp(deps) {
   api.patch('/ventas/:id', async (c) => {
     const id = idDe(c);
     const cambios = validar(v.actualizarVentaSchema, await cuerpo(c));
-    const repo = c.get('repo');
-    const venta = await repo.obtenerVenta(id);
-    if (!venta) throw noEncontrado('Pedido');
-    if (cambios.detalles) {
-      const yaUsados = new Set((venta.detalles ?? []).map((d) => d.productoId).filter(Boolean));
-      Object.assign(cambios, await lineas(repo, cambios.detalles, yaUsados));
-    }
-    const actualizada = await repo.actualizarVenta(id, op.prepararCambiosVenta(venta, cambios));
+    const actualizada = await c.get('repo').enVenta(id, async (repo) => {
+      const venta = await repo.obtenerVenta(id);
+      if (!venta) throw noEncontrado('Pedido');
+      if (cambios.detalles) {
+        const yaUsados = new Set((venta.detalles ?? []).map((d) => d.productoId).filter(Boolean));
+        Object.assign(cambios, await lineas(repo, cambios.detalles, yaUsados));
+      }
+      return repo.actualizarVenta(id, op.prepararCambiosVenta(venta, cambios));
+    });
     return c.json(await fichaVenta(c, actualizada));
   });
 
@@ -235,11 +243,13 @@ export function crearApp(deps) {
     const id = idDe(c);
     const datos = validar(v.crearAgregadoSchema, await cuerpo(c));
     const repo = c.get('repo');
-    const venta = await repo.obtenerVenta(id);
-    if (!venta) throw noEncontrado('Pedido');
-    const producto = datos.productoId ? await repo.obtenerProducto(datos.productoId) : null;
-    const { agregado, cambiosVenta } = op.prepararAgregado(venta, { ...datos, fecha: datos.fecha ?? hoy() }, producto, hoy());
-    await repo.crearAgregado(id, agregado, cambiosVenta);
+    await repo.enVenta(id, async (rx) => {
+      const venta = await rx.obtenerVenta(id);
+      if (!venta) throw noEncontrado('Pedido');
+      const producto = datos.productoId ? await rx.obtenerProducto(datos.productoId) : null;
+      const { agregado, cambiosVenta } = op.prepararAgregado(venta, { ...datos, fecha: datos.fecha ?? hoy() }, producto, hoy());
+      await rx.crearAgregado(id, agregado, cambiosVenta);
+    });
     return c.json(await fichaVenta(c, await repo.obtenerVenta(id)), 201);
   });
 
@@ -248,55 +258,82 @@ export function crearApp(deps) {
     const repo = c.get('repo');
     const agregado = await repo.obtenerAgregado(id);
     if (!agregado) throw noEncontrado('Producto agregado');
-    const venta = await repo.obtenerVenta(agregado.ventaId);
-    await repo.eliminarAgregado(id, venta.id, op.estadoTrasBorrarAgregado(venta, id));
-    return c.json(await fichaVenta(c, await repo.obtenerVenta(venta.id)));
+    await repo.enVenta(agregado.ventaId, async (rx) => {
+      if (!(await rx.obtenerAgregado(id))) throw noEncontrado('Producto agregado');
+      const venta = await rx.obtenerVenta(agregado.ventaId);
+      await rx.eliminarAgregado(id, venta.id, op.estadoTrasBorrarAgregado(venta, id));
+    });
+    return c.json(await fichaVenta(c, await repo.obtenerVenta(agregado.ventaId)));
   });
 
   // ---------- Pagos ----------
   api.post('/ventas/:id/pagos', async (c) => {
     const id = idDe(c);
-    const datos = validar(v.crearPagoSchema, await cuerpo(c));
-    const repo = c.get('repo');
-    const venta = await repo.obtenerVenta(id);
-    if (!venta) throw noEncontrado('Pedido');
-    const { pago, saldoDespues, estado } = op.prepararPago(venta, { ...datos, fecha: datos.fecha ?? hoy() }, hoy());
-    const creado = await repo.crearPago(id, pago, estado);
-    return c.json({ pago: creado, saldo: saldoDespues, estado }, 201);
+    const { clave, ...datos } = validar(v.crearPagoSchema, await cuerpo(c));
+    const r = await c.get('repo').enVenta(id, async (repo) => {
+      const venta = await repo.obtenerVenta(id);
+      if (!venta) throw noEncontrado('Pedido');
+      // El mismo pago que llega otra vez (reintento): se responde lo ya guardado
+      const ya = clave ? await repo.pagoPorClave(clave) : null;
+      if (ya) {
+        if (ya.ventaId !== id) throw conflicto('Ese código de pago ya se usó en otro pedido');
+        return { status: 200, body: { pago: op.sinClave(ya), saldo: calcularSaldo(venta, venta.pagos), estado: venta.estado, repetido: true } };
+      }
+      const { pago, saldoDespues, estado } = op.prepararPago(venta, { ...datos, fecha: datos.fecha ?? hoy() }, hoy());
+      const creado = await repo.crearPago(id, { ...pago, ...(clave && { clave }) }, estado);
+      return { status: 201, body: { pago: op.sinClave(creado), saldo: saldoDespues, estado } };
+    });
+    return c.json(r.body, r.status);
   });
 
   api.patch('/pagos/:id', async (c) => {
     const id = idDe(c);
     const cambios = validar(v.actualizarPagoSchema, await cuerpo(c));
     const repo = c.get('repo');
-    const pago = await repo.obtenerPago(id);
-    if (!pago) throw noEncontrado('Pago');
-    const venta = await repo.obtenerVenta(pago.ventaId);
-    const r = op.prepararCambiosPago(venta, pago, cambios, hoy());
-    const actualizado = await repo.actualizarPago(id, r.cambios, venta.id, r.estado);
-    return c.json({ pago: actualizado, estado: r.estado });
+    const previo = await repo.obtenerPago(id);
+    if (!previo) throw noEncontrado('Pago');
+    const out = await repo.enVenta(previo.ventaId, async (rx) => {
+      const pago = await rx.obtenerPago(id);
+      if (!pago) throw noEncontrado('Pago');
+      const venta = await rx.obtenerVenta(pago.ventaId);
+      const r = op.prepararCambiosPago(venta, pago, cambios, hoy());
+      const actualizado = await rx.actualizarPago(id, r.cambios, venta.id, r.estado);
+      return { pago: op.sinClave(actualizado), estado: r.estado };
+    });
+    return c.json(out);
   });
 
   api.delete('/pagos/:id', async (c) => {
     const id = idDe(c);
     const repo = c.get('repo');
-    const pago = await repo.obtenerPago(id);
-    if (!pago) throw noEncontrado('Pago');
-    const venta = await repo.obtenerVenta(pago.ventaId);
-    const estado = op.estadoTrasBorrarPago(venta, id);
-    await repo.eliminarPago(id, venta.id, estado);
+    const previo = await repo.obtenerPago(id);
+    if (!previo) throw noEncontrado('Pago');
+    const estado = await repo.enVenta(previo.ventaId, async (rx) => {
+      if (!(await rx.obtenerPago(id))) throw noEncontrado('Pago');
+      const venta = await rx.obtenerVenta(previo.ventaId);
+      const e = op.estadoTrasBorrarPago(venta, id);
+      await rx.eliminarPago(id, venta.id, e);
+      return e;
+    });
     return c.json({ ok: true, estado });
   });
 
   // ---------- Seguimientos ----------
   api.post('/ventas/:id/seguimientos', async (c) => {
     const id = idDe(c);
-    const datos = validar(v.crearSeguimientoSchema, await cuerpo(c));
-    const repo = c.get('repo');
-    const venta = await repo.obtenerVenta(id);
-    if (!venta) throw noEncontrado('Pedido');
-    const seg = op.prepararSeguimiento(venta, { ...datos, fecha: datos.fecha ?? hoy() }, hoy());
-    return c.json(await repo.crearSeguimiento(id, seg), 201);
+    const { clave, ...datos } = validar(v.crearSeguimientoSchema, await cuerpo(c));
+    const r = await c.get('repo').enVenta(id, async (repo) => {
+      const venta = await repo.obtenerVenta(id);
+      if (!venta) throw noEncontrado('Pedido');
+      const ya = clave ? await repo.seguimientoPorClave(clave) : null;
+      if (ya) {
+        if (ya.ventaId !== id) throw conflicto('Ese código ya se usó en otro pedido');
+        return { status: 200, body: { ...op.sinClave(ya), repetido: true } };
+      }
+      const seg = op.prepararSeguimiento(venta, { ...datos, fecha: datos.fecha ?? hoy() }, hoy());
+      return { status: 201, body: op.sinClave(await repo.crearSeguimiento(id, { ...seg, ...(clave && { clave }) })) };
+    });
+    return c.json(r.body, r.status);
   });
 
   api.patch('/seguimientos/:id', async (c) => {
@@ -305,7 +342,9 @@ export function crearApp(deps) {
     const repo = c.get('repo');
     const seg = await repo.obtenerSeguimiento(id);
     if (!seg) throw noEncontrado('Seguimiento');
-    return c.json(await repo.actualizarSeguimiento(id, op.prepararCambiosSeguimiento(seg, cambios, hoy())));
+    const venta = await repo.obtenerVenta(seg.ventaId);
+    const guardado = await repo.actualizarSeguimiento(id, op.prepararCambiosSeguimiento(seg, cambios, hoy(), venta?.fechaVenta));
+    return c.json(op.sinClave(guardado));
   });
 
   api.delete('/seguimientos/:id', async (c) => {
@@ -342,6 +381,8 @@ export function crearApp(deps) {
     if (err instanceof ErrorApi) {
       return c.json({ error: err.message, ...(err.detalles && { detalles: err.detalles }) }, err.status);
     }
+    // Clave única repetida (dos envíos idénticos que se cruzaron): ya quedó guardado
+    if (err?.code === 'P2002') return c.json({ error: 'Este registro ya se había guardado. Actualiza la pantalla.' }, 409);
     console.error(err); // queda en los logs del Worker, no se envía al cliente
     return c.json({ error: 'Ocurrió un error en el servidor. Intenta de nuevo.' }, 500);
   });

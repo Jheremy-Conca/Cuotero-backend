@@ -27,8 +27,34 @@ export function repoMemoria() {
     for (const d of detalles) db.detalles.push({ id: ++seq.detalles, ventaId, ...clonar(d) });
   };
 
+  const bloqueos = new Map(); // ventaId -> promesa del último trabajo en cola
+
   const repo = {
     _db: db,
+
+    // Igual que en Prisma: los trabajos sobre un mismo pedido corren de a uno
+    async enVenta(ventaId, fn) {
+      const previo = bloqueos.get(ventaId) ?? Promise.resolve();
+      const actual = previo.then(() => fn(repo));
+      bloqueos.set(ventaId, actual.catch(() => {}));
+      return actual;
+    },
+
+    async pagoPorClave(clave) {
+      const p = db.pagos.find((x) => x.clave === clave);
+      return p ? clonar(p) : null;
+    },
+
+    async seguimientoPorClave(clave) {
+      const s = db.seguimientos.find((x) => x.clave === clave);
+      return s ? clonar(s) : null;
+    },
+
+    async clientePorNombre(nombre) {
+      const n = nombre.toLowerCase();
+      const c = db.clientes.find((x) => x.nombre.toLowerCase() === n);
+      return c ? clonar(c) : null;
+    },
 
     async listarClientes(q) {
       const t = (q ?? '').toLowerCase();

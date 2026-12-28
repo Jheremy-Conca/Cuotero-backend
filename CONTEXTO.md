@@ -46,6 +46,15 @@ Textos al usuario en español (Perú). Moneda S/. Zona horaria America/Lima.
   pagado/saldo/próximo cobro, pagos, agregados, seguimientos, productos).
   Por cliente: `totalComprado` (precio + agregados, sin pedidos `RECOGIDA`), `pagado` = comprado − deuda (incluye inicial y
   pagos anteriores a la migración), `deuda`, `cuota`, último pago, próximo cobro y días de atraso. El frontend lo convierte en Excel; no se cachea.
+- Mala señal: `POST` de pagos y seguimientos aceptan `clave` (código único que genera la app, columna `@unique`). Si la misma
+  clave llega otra vez, se responde 200 con lo ya guardado (`repetido: true`), aunque el pedido ya esté `PAGADA`. La clave no se devuelve.
+- Todo lo que cambia un pedido (pagos, agregados, PATCH venta) corre en `repo.enVenta(id, fn)`: transacción con
+  `SELECT … FOR UPDATE` sobre la venta (en memoria, una cola por pedido). Así dos pagos simultáneos no pasan el saldo.
+  Dentro de `fn` usar SOLO el repo que recibe (el cliente tiene 1 conexión: usar el de afuera se bloquea).
+- Validaciones de fechas: la fecha de venta no puede quedar después de pagos/agregados/seguimientos ya anotados; seguimiento no
+  antes de la venta; promesa como máximo 90 días después del seguimiento; quincenal con dos días distintos.
+- `POST /clientes` con un nombre que ya existe (sin distinguir mayúsculas ni espacios repetidos) → 409 con `detalles.repetido`;
+  con `permitirRepetido: true` se crea igual.
 - Errores JSON `{ error, detalles? }` en español; nunca devolver errores internos (ver `onError`).
 - Todo bajo `/api` con `Authorization: Bearer <token Supabase>`; solo pasa `OWNER_EMAIL`. CORS solo `WEB_ORIGIN`.
 - Fotos: bucket privado; en la BD se guarda la **ruta** (`tarjetas/<uuid>.jpg`), la API devuelve `fotoUrl` firmada.
