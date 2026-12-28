@@ -73,6 +73,7 @@ export function normalizarPatron({ frecuencia, diaSemana, diasMes }) {
   if (frecuencia === 'QUINCENAL') {
     const dias = diasMes?.length ? diasMes : [1, 16];
     if (dias.length !== 2) throw new Error('Cobro quincenal necesita 2 días del mes, ej. [1, 16]');
+    if (dias[0] === dias[1]) throw new Error('Los dos días del cobro quincenal deben ser distintos');
     return { diaSemana: null, diasMes: [...dias].sort((a, b) => a - b) };
   }
   if (frecuencia === 'MENSUAL') {

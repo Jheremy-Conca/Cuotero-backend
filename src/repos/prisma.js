@@ -24,9 +24,42 @@ export function crearPrisma(connectionString) {
   return new PrismaClient({ adapter: new PrismaPg({ connectionString, max: 1 }) });
 }
 
-export function repoPrisma(prisma) {
+// `prisma` puede ser el cliente o el `tx` de una transacción interactiva (enTx = true)
+export function repoPrisma(prisma, enTx = false) {
+  const lote = async (ops) => {
+    if (!enTx) return prisma.$transaction(ops);
+    const out = []; // dentro de una transacción: una consulta tras otra
+    for (const op of ops) out.push(await op);
+    return out;
+  };
   return {
     cerrar: () => prisma.$disconnect(),
+
+    // Corre `fn(repo)` en una transacción con la fila del pedido bloqueada: dos pagos al mismo
+    // pedido (doble toque, reintento con mala señal) se atienden uno detrás de otro.
+    async enVenta(ventaId, fn) {
+      return prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "Venta" WHERE id = ${ventaId} FOR UPDATE`;
+          return fn(repoPrisma(tx, true));
+        },
+        { maxWait: 5000, timeout: 15000 },
+      );
+    },
+
+    async pagoPorClave(clave) {
+      const p = await prisma.pago.findUnique({ where: { clave } });
+      return p ? mapPago(p) : null;
+    },
+
+    async seguimientoPorClave(clave) {
+      const s = await prisma.seguimiento.findUnique({ where: { clave } });
+      return s ? mapSeguimiento(s) : null;
+    },
+
+    async clientePorNombre(nombre) {
+      return mapCliente(await prisma.cliente.findFirst({ where: { nombre: { equals: nombre, mode: 'insensitive' } }, orderBy: { id: 'asc' } }));
+    },
 
     async listarClientes(q) {
       const where = q
@@ -141,14 +174,14 @@ export function repoPrisma(prisma) {
     },
 
     async crearAgregado(ventaId, agregado, cambiosVenta) {
-      await prisma.$transaction([
+      await lote([
         prisma.agregado.create({ data: { ventaId, ...aDatosPrisma(agregado) } }),
         ...(Object.keys(cambiosVenta).length ? [prisma.venta.update({ where: { id: ventaId }, data: cambiosVenta })] : []),
       ]);
     },
 
     async eliminarAgregado(id, ventaId, estado) {
-      await prisma.$transaction([
+      await lote([
         prisma.agregado.delete({ where: { id } }),
         prisma.venta.update({ where: { id: ventaId }, data: { estado } }),
       ]);
@@ -160,7 +193,7 @@ export function repoPrisma(prisma) {
     },
 
     async crearPago(ventaId, pago, estado) {
-      const [p] = await prisma.$transaction([
+      const [p] = await lote([
         prisma.pago.create({ data: { ventaId, ...aDatosPrisma(pago) } }),
         prisma.venta.update({ where: { id: ventaId }, data: { estado } }),
       ]);
@@ -168,7 +201,7 @@ export function repoPrisma(prisma) {
     },
 
     async actualizarPago(id, cambios, ventaId, estado) {
-      const [p] = await prisma.$transaction([
+      const [p] = await lote([
         prisma.pago.update({ where: { id }, data: aDatosPrisma(cambios) }),
         prisma.venta.update({ where: { id: ventaId }, data: { estado } }),
       ]);
@@ -176,7 +209,7 @@ export function repoPrisma(prisma) {
     },
 
     async eliminarPago(id, ventaId, estado) {
-      await prisma.$transaction([
+      await lote([
         prisma.pago.delete({ where: { id } }),
         prisma.venta.update({ where: { id: ventaId }, data: { estado } }),
       ]);

@@ -3,7 +3,7 @@
 // lo que hay que guardar, o lanza ErrorApi. No toca la base de datos.
 import { calcularSaldo, calendarioPendiente, clasificarVenta, lineaDeTiempo, montoAgregado, primerSaldoNegativo, promesaVigente } from './cobranza.js';
 import { fechaCortaTexto } from './fechas.js';
-import { normalizarPatron, parseFecha } from './fechas.js';
+import { normalizarPatron, parseFecha, sumarDias } from './fechas.js';
 import { invalido, conflicto } from './errores.js';
 
 const redondear = (n) => Math.round(n * 100) / 100;
@@ -125,6 +125,13 @@ export function prepararCambiosVenta(venta, cambios) {
   }
 
   if (fusion.inicial > fusion.precioTotal) throw invalido('La inicial no puede ser mayor al precio total');
+  if ('fechaVenta' in cambios) {
+    const registros = [...(venta.pagos ?? []), ...(venta.agregados ?? []), ...(venta.seguimientos ?? [])];
+    const primero = registros.reduce((m, r) => (!m || r.fecha < m ? r.fecha : m), null);
+    if (primero && fusion.fechaVenta > primero) {
+      throw invalido(`La fecha de venta no puede ser posterior a lo ya anotado en la tarjeta (${fechaCortaTexto(primero)})`);
+    }
+  }
   if (fusion.primerCobro && fusion.primerCobro < fusion.fechaVenta) {
     throw invalido('El próximo cobro no puede ser anterior a la fecha de venta');
   }
@@ -255,11 +262,15 @@ function estadoSegunSaldo(estadoActual, saldo) {
 
 // ---------- Seguimientos (R5) ----------
 
-export function validarSeguimiento({ fecha, resultado, fechaPromesa }, hoy) {
+export const MAX_DIAS_PROMESA = 90;
+
+export function validarSeguimiento({ fecha, resultado, fechaPromesa }, hoy, fechaVenta) {
   if (fecha > hoy) throw invalido('La fecha del seguimiento no puede ser futura');
+  if (fechaVenta && fecha < fechaVenta) throw invalido('La fecha del seguimiento es anterior a la venta');
   if (resultado === 'PROMETIO_PAGO') {
     if (!fechaPromesa) throw invalido('Indica la fecha en que prometió pagar');
     if (fechaPromesa < fecha) throw invalido('La fecha prometida no puede ser anterior al seguimiento');
+    if (fechaPromesa > sumarDias(fecha, MAX_DIAS_PROMESA)) throw invalido('La fecha prometida no puede pasar de 3 meses');
   } else if (fechaPromesa) {
     throw invalido('Solo se indica fecha prometida cuando el cliente prometió pagar');
   }
@@ -267,7 +278,7 @@ export function validarSeguimiento({ fecha, resultado, fechaPromesa }, hoy) {
 
 export function prepararSeguimiento(venta, datos, hoy) {
   if (venta.estado !== 'ACTIVA') throw conflicto('Solo se registran seguimientos en pedidos activos');
-  validarSeguimiento(datos, hoy);
+  validarSeguimiento(datos, hoy, venta.fechaVenta);
   return {
     fecha: datos.fecha,
     resultado: datos.resultado,
@@ -276,16 +287,23 @@ export function prepararSeguimiento(venta, datos, hoy) {
   };
 }
 
-export function prepararCambiosSeguimiento(seguimiento, cambios, hoy) {
+export function prepararCambiosSeguimiento(seguimiento, cambios, hoy, fechaVenta) {
   const nuevo = { ...seguimiento, ...cambios };
   if (nuevo.resultado !== 'PROMETIO_PAGO') nuevo.fechaPromesa = null;
-  validarSeguimiento(nuevo, hoy);
+  validarSeguimiento(nuevo, hoy, fechaVenta);
   const out = { ...cambios };
   if (nuevo.resultado !== 'PROMETIO_PAGO') out.fechaPromesa = null;
   return out;
 }
 
 // ---------- Vistas ----------
+
+// La clave de idempotencia no se devuelve (solo sirve para reconocer reintentos)
+export function sinClave(obj) {
+  if (!obj) return obj;
+  const { clave, ...resto } = obj;
+  return resto;
+}
 
 // Pagos y agregados con el saldo que queda después de cada uno (como la columna SALDO de la tarjeta).
 export function historialConSaldo(venta) {

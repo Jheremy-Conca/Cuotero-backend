@@ -131,6 +131,8 @@ model Pago {
   cobroAtendido DateTime? @db.Date
   menorACuota   Boolean   @default(false)
   nota          String?
+  // Código único que manda la app: si el mismo pago llega dos veces (mala señal), se guarda una sola vez
+  clave         String?   @unique
   creadoEn      DateTime  @default(now())
 
   @@index([ventaId, fecha])
@@ -144,6 +146,7 @@ model Seguimiento {
   resultado    ResultadoSeguimiento
   fechaPromesa DateTime?            @db.Date
   nota         String?
+  clave        String?              @unique // ver Pago.clave
   creadoEn     DateTime             @default(now())
 
   @@index([ventaId, fecha])

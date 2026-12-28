@@ -42,14 +42,22 @@ const diaSemana = z.number().int().min(1).max(7);
 const diasMes = z.array(z.number().int().min(1).max(31)).max(2);
 
 // ---------- Clientes ----------
+// Nombre sin espacios repetidos ("Rosa  Pérez" = "Rosa Pérez")
+const nombreCliente = texto(120).transform((s) => s.replace(/\s+/g, ' '));
+
 export const crearClienteSchema = z.object({
-  nombre: texto(120),
+  nombre: nombreCliente,
   telefono: textoOpcional(30),
   direccion: textoOpcional(200),
   zona: textoOpcional(60),
   notas: textoOpcional(1000),
 });
 export const actualizarClienteSchema = crearClienteSchema.partial();
+// Al crear: si ya hay un cliente con ese nombre se avisa, salvo que se confirme
+export const nuevoClienteSchema = crearClienteSchema.extend({ permitirRepetido: z.boolean().optional() });
+
+// Código que genera la app por cada registro (idempotencia ante reintentos)
+const clave = z.string().regex(/^[A-Za-z0-9-]{8,64}$/, 'Clave inválida');
 
 export const buscarClientesQuery = z.object({ q: z.string().trim().max(120).optional() });
 
@@ -148,6 +156,7 @@ export const listarVentasQuery = z.object({
 
 // ---------- Pagos ----------
 export const crearPagoSchema = z.object({
+  clave: clave.optional(),
   monto: montoPositivo,
   fecha: fecha.optional(), // por defecto hoy (Lima)
   nota: textoOpcional(500),
@@ -159,6 +168,7 @@ export const actualizarPagoSchema = z
 
 // ---------- Seguimientos ----------
 export const crearSeguimientoSchema = z.object({
+  clave: clave.optional(),
   resultado,
   fecha: fecha.optional(), // por defecto hoy (Lima)
   fechaPromesa: fecha.nullish(),
