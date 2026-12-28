@@ -48,6 +48,7 @@ Calcula saldos, calendario de cobro, atrasos y promesas; guarda pagos, seguimien
 | ➕ **Agregar producto** | El cliente se lleva algo más y se suma al mismo pedido: sube el saldo y puede cambiar la cuota. |
 | 📦 **Productos** | Registro del catálogo (nombre y categoría); se archivan, nunca se borran. |
 | 📊 **Respaldo** | Todo el negocio en filas planas para el Excel que arma la web. |
+| 🛟 **Copia de seguridad** | Cada noche guarda sola una copia completa de la base en un bucket privado; se puede restaurar con un comando. |
 
 ## Arquitectura
 
@@ -69,7 +70,8 @@ src/
 ├── index.js          Entrada del Worker (arma Prisma + Hyperdrive, auth y storage)
 ├── app.js            Rutas Hono; recibe repo, verificarToken, storage y hoy por inyección
 ├── auth.js           Token de Supabase → solo pasa OWNER_EMAIL
-├── storage.js        URLs firmadas de subida y lectura
+├── index.js          Entrada del Worker: rutas + copia de seguridad diaria (cron)
+├── storage.js        URLs firmadas de fotos y copias de seguridad
 ├── repos/
 │   ├── prisma.js     Repositorio de producción
 │   └── memoria.js    Repositorio en memoria (pruebas) — misma interfaz
@@ -77,11 +79,13 @@ src/
     ├── cobranza.js   Calendario, atrasos, categorías del día (no cambiar sin pruebas)
     ├── operaciones.js Reglas de pagos, seguimientos, pedidos y agregados
     ├── respaldo.js   Filas del Excel (resumen y control por cliente)
+    ├── copia.js      Copia de seguridad completa (todas las tablas) y limpieza de las viejas
     ├── fechas.js     Fechas YYYY-MM-DD y "hoy" en America/Lima
     ├── validacion.js Esquemas Zod (mensajes en español)
     ├── mapeo.js · errores.js
 prisma/               schema.prisma, rls.sql, seed.js (clientes inventados)
-supabase/storage.sql  Bucket privado de fotos
+scripts/restaurar.js  Restaura una copia de seguridad
+supabase/storage.sql  Buckets privados (fotos y copias)
 test/                 node --test: lógica y rutas con el repositorio en memoria
 ```
 
@@ -186,6 +190,9 @@ Todo bajo `/api` con `Authorization: Bearer <token de Supabase>`. `GET /health` 
 | POST | `/ventas/:id/seguimientos` | Registrar seguimiento o promesa |
 | PATCH, DELETE | `/seguimientos/:id` | Corregir / borrar |
 | GET | `/respaldo` | Respaldo completo para el Excel |
+| GET | `/copias` | Copias de seguridad guardadas (más nueva primero) |
+| POST | `/copias` | Hace una copia ahora y devuelve su URL de descarga |
+| GET | `/copias/:nombre` | URL temporal para descargar una copia |
 | POST | `/fotos/url-subida` | Subida firmada de la foto (`ruta`, `bucket`, `objeto`, `token`) |
 
 Ejemplo:
@@ -237,6 +244,7 @@ npm run dev
 | `npm run db:push` | Crea o actualiza las tablas desde `prisma/schema.prisma` |
 | `npm run db:rls` | Activa RLS sin acceso para `anon` ni `authenticated` |
 | `npm run db:seed` | Datos de ejemplo con clientes inventados |
+| `npm run db:restaurar -- archivo.json` | Restaura una copia de seguridad (ver abajo) |
 | `npm run deploy` | Publica en Cloudflare Workers |
 
 | Archivo | Variables (no se suben al repo) |
@@ -249,7 +257,7 @@ npm run dev
 1. Crear el proyecto. En *Authentication → Users* crear el usuario del dueño (email + contraseña) y desactivar el
    registro público (*Sign In / Providers → Allow new users to sign up*: off).
 2. `npm run db:push` y luego `npm run db:rls` (tablas + RLS).
-3. Ejecutar `supabase/storage.sql` en el SQL Editor (bucket privado `tarjetas`).
+3. Ejecutar `supabase/storage.sql` en el SQL Editor (buckets privados `tarjetas` y `copias`; el de copias también se crea solo).
 4. Opcional: `npm run db:seed` (tarjetas de ejemplo con clientes inventados).
 5. Si el esquema cambia (`prisma/schema.prisma`), volver a correr `npm run db:push`.
 
@@ -302,11 +310,27 @@ npm run deploy
 `npm install` solo hace falta si cambió `package.json`. Si hay cambios en el backend **y** en el frontend, publicar
 primero el backend. Comprobar que `https://cuotero-api.<cuenta>.workers.dev/health` responde `{"ok":true}`.
 
+## Copias de seguridad
+
+Todos los días a las 3:00 a. m. (hora de Lima) el Worker guarda una copia completa de la base en el bucket privado
+`copias` de Supabase Storage (`cuotero-AAAA-MM-DD-HHMM.json`). Se guardan las de los últimos 35 días, y siempre al menos
+7. Desde la web (*Clientes* → *Copia de seguridad*) se ve la última, se descargan las anteriores o se hace una al momento.
+Las fotos de las tarjetas no van en la copia.
+
+Para restaurar, descargar la copia y, en la carpeta `Cuotero-backend` (usa `DIRECT_URL` de `.env`):
+
+```bash
+npm run db:restaurar -- C:\ruta\cuotero-2026-12-28-0300.json
+```
+
+Si la base ya tiene datos se detiene sin tocar nada. Para **borrar lo actual** y poner la copia, agregar `--reemplazar`.
+Todo pasa en una transacción: si algo falla, la base queda como estaba.
+
 ## Seguridad
 
 - Solo pasa el token de Supabase de `OWNER_EMAIL`; CORS solo para `WEB_ORIGIN`.
 - RLS activado sin acceso para `anon` ni `authenticated`: la API entra a la base por Hyperdrive.
-- Fotos en bucket privado; la base guarda la ruta y la API devuelve URLs firmadas de corta duración.
+- Fotos y copias de seguridad en buckets privados; la base guarda la ruta y la API devuelve URLs firmadas de corta duración.
 - Entradas validadas con Zod; los errores internos nunca se devuelven al cliente.
 - Sin secretos ni datos reales en el repo (`.env` y `.dev.vars` en `.gitignore`); seed, pruebas y capturas usan
   clientes inventados.

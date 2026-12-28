@@ -8,6 +8,7 @@ import { armarCobranza, calcularSaldo } from './lib/cobranza.js';
 import * as op from './lib/operaciones.js';
 import * as v from './lib/validacion.js';
 import { armarRespaldo } from './lib/respaldo.js';
+import { NOMBRE_COPIA, hacerCopia } from './lib/copia.js';
 
 function validar(schema, datos) {
   const r = schema.safeParse(datos);
@@ -43,10 +44,12 @@ function deudaTotal(ventas) {
  * @param {(token, env) => Promise<string|null>} deps.verificarToken  devuelve el email o null
  * @param {(env) => object} [deps.storage]      fotos (urlSubida, urlLectura)
  * @param {() => string} [deps.hoy]             "YYYY-MM-DD" (por defecto hoy en Lima)
+ * @param {() => Date} [deps.ahora]             reloj para el nombre de las copias
  */
 export function crearApp(deps) {
   const app = new Hono();
   const hoy = deps.hoy ?? (() => hoyLima());
+  const ahora = deps.ahora ?? (() => new Date());
 
   app.use('*', async (c, next) => {
     const permitidos = (c.env?.WEB_ORIGIN ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -362,6 +365,31 @@ export function crearApp(deps) {
     const ventas = await repo.listarVentas();
     const productos = await repo.listarProductos();
     return c.json(armarRespaldo({ clientes, ventas, productos }, hoy()));
+  });
+
+  // ---------- Copias de seguridad (se hacen solas cada noche; ver src/index.js) ----------
+  const almacenCopias = (c) => {
+    const almacen = deps.storage?.(c.env ?? {})?.copias;
+    if (!almacen) throw new ErrorApi(503, 'Las copias de seguridad no están configuradas');
+    return almacen;
+  };
+
+  api.get('/copias', async (c) => {
+    return c.json({ copias: await almacenCopias(c).listar() });
+  });
+
+  api.post('/copias', async (c) => {
+    const almacen = almacenCopias(c);
+    const copia = await hacerCopia(c.get('repo'), almacen, ahora());
+    return c.json({ ...copia, url: await almacen.urlDescarga(copia.nombre) }, 201);
+  });
+
+  api.get('/copias/:nombre', async (c) => {
+    const nombre = c.req.param('nombre');
+    if (!NOMBRE_COPIA.test(nombre)) throw new ErrorApi(404, 'Copia no encontrada');
+    const url = await almacenCopias(c).urlDescarga(nombre);
+    if (!url) throw new ErrorApi(404, 'Copia no encontrada');
+    return c.json({ nombre, url });
   });
 
   // ---------- Fotos de tarjetas ----------

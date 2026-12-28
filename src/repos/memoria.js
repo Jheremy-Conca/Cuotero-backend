@@ -40,6 +40,13 @@ export function repoMemoria() {
       return actual;
     },
 
+    async volcado() {
+      return clonar({
+        Cliente: db.clientes, Producto: db.productos, Venta: db.ventas, VentaDetalle: db.detalles,
+        Pago: db.pagos, Seguimiento: db.seguimientos, Agregado: db.agregados,
+      });
+    },
+
     async pagoPorClave(clave) {
       const p = db.pagos.find((x) => x.clave === clave);
       return p ? clonar(p) : null;

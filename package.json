@@ -11,6 +11,7 @@
     "db:push": "prisma db push",
     "db:rls": "prisma db execute --file prisma/rls.sql",
     "db:seed": "node prisma/seed.js",
+    "db:restaurar": "node scripts/restaurar.js",
     "postinstall": "prisma generate"
   },
   "dependencies": {

@@ -9,8 +9,11 @@
   "vars": {
     // Origen(es) del frontend permitidos por CORS (separados por coma)
     "WEB_ORIGIN": "https://cuotero-web.pages.dev",
-    "FOTOS_BUCKET": "tarjetas"
+    "FOTOS_BUCKET": "tarjetas",
+    "COPIAS_BUCKET": "copias"
   },
+  // Copia de seguridad diaria a las 3:00 a. m. de Lima (08:00 UTC)
+  "triggers": { "crons": ["0 8 * * *"] },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",

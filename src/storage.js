@@ -1,5 +1,7 @@
-// Fotos de tarjetas en Supabase Storage (bucket PRIVADO). Solo URLs firmadas.
+// Fotos de tarjetas y copias de seguridad en Supabase Storage (buckets PRIVADOS). Solo URLs firmadas.
 // Se usa la API REST de Storage con la service role key (secreto del Worker).
+import { infoCopia, ordenarCopias } from './lib/copia.js';
+
 export function storageSupabase(env) {
   const base = `${env.SUPABASE_URL}/storage/v1`;
   const bucket = env.FOTOS_BUCKET || 'tarjetas';
@@ -31,6 +33,76 @@ export function storageSupabase(env) {
       if (!res.ok) return null;
       const { signedURL } = await res.json();
       return signedURL ? `${base}${signedURL}` : null;
+    },
+    copias: copiasSupabase(env, base, headers),
+  };
+}
+
+// Copias de seguridad (JSON) en el bucket privado `copias`. Si el bucket no existe, se crea privado.
+function copiasSupabase(env, base, headers) {
+  const bucket = env.COPIAS_BUCKET || 'copias';
+
+  async function crearBucket() {
+    const res = await fetch(`${base}/bucket`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: bucket, name: bucket, public: false, allowed_mime_types: ['application/json'] }),
+    });
+    if (!res.ok && res.status !== 409) throw new Error(`Storage crear bucket ${res.status}`);
+  }
+
+  const noExiste = async (res) => res.status === 404 || /not found/i.test(await res.clone().text());
+
+  return {
+    async guardar(nombre, texto) {
+      const subir = () =>
+        fetch(`${base}/object/${bucket}/${nombre}`, {
+          method: 'POST',
+          headers: { ...headers, 'x-upsert': 'true' },
+          body: texto,
+        });
+      let res = await subir();
+      if (!res.ok && (await noExiste(res))) {
+        await crearBucket();
+        res = await subir();
+      }
+      if (!res.ok) throw new Error(`Storage subir copia ${res.status}`);
+    },
+
+    // [{ nombre, fecha, hora, bytes }], más nueva primero
+    async listar() {
+      const res = await fetch(`${base}/object/list/${bucket}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ prefix: '', limit: 1000, sortBy: { column: 'name', order: 'desc' } }),
+      });
+      if (!res.ok) {
+        if (await noExiste(res)) return [];
+        throw new Error(`Storage listar copias ${res.status}`);
+      }
+      const lista = await res.json();
+      return ordenarCopias(lista.map((o) => infoCopia(o.name, o.metadata?.size ?? null)));
+    },
+
+    async borrar(nombres) {
+      const res = await fetch(`${base}/object/${bucket}`, {
+        method: 'DELETE',
+        headers,
+        body: JSON.stringify({ prefixes: nombres }),
+      });
+      if (!res.ok) throw new Error(`Storage borrar copias ${res.status}`);
+    },
+
+    // URL temporal que descarga el archivo (no lo abre en el navegador)
+    async urlDescarga(nombre, segundos = 300) {
+      const res = await fetch(`${base}/object/sign/${bucket}/${nombre}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ expiresIn: segundos }),
+      });
+      if (!res.ok) return null;
+      const { signedURL } = await res.json();
+      return signedURL ? `${base}${signedURL}&download=${encodeURIComponent(nombre)}` : null;
     },
   };
 }
